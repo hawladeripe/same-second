@@ -17,6 +17,8 @@ Open http://localhost:3000, start a room, then open the invite link in a second 
 
 `npm run dev` restarts the server when you change a file. `npm test` runs the tests.
 
+To show a different site name, set the `SITE_NAME` environment variable.
+
 ## How the sync works
 
 **1. The video never goes through the server.** Each browser loads it from YouTube. The server only sends small messages like "playing since this moment, from 1:15".
@@ -53,6 +55,7 @@ shared/sync.js         the sync maths, used by the server, the browser and the t
 public/player.js       keeps one YouTube player in step with the room
 public/connection.js   reconnecting and clock correction
 public/people.js       the list of people and their drift
+public/fullscreen.js   full screen, turned sideways on phones
 public/app.js          the page: forms, controls, chat
 test/                  tests for the maths and the server
 ```
