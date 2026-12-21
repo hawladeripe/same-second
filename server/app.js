@@ -6,12 +6,13 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import { normalizeCode } from '../shared/sync.js';
-import { MAX_PEOPLE, Room } from './room.js';
+import { createIceSource } from './ice.js';
+import { MAX_PEOPLE, MAX_VOICES, Room } from './room.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_NAME = 'Same Second';
 const MAX_ROOMS = 500;
-const MAX_MESSAGES_PER_SECOND = 20;
+const MAX_MESSAGES_PER_SECOND = 100; // setting up a call sends a burst of small messages
 
 const CONTENT_POLICY = [
   "default-src 'self'",
@@ -24,7 +25,12 @@ const CONTENT_POLICY = [
 ].join('; ');
 
 /** Build the HTTP + WebSocket server. Tests call this too, on a random port. */
-export function createApp({ siteName = DEFAULT_NAME, emptyRoomMs = 5 * 60_000, heartbeatMs = 30_000 } = {}) {
+export function createApp({
+  siteName = DEFAULT_NAME,
+  getIceServers = createIceSource(),
+  emptyRoomMs = 5 * 60_000,
+  heartbeatMs = 30_000,
+} = {}) {
   const page = readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8')
     .replaceAll(DEFAULT_NAME, () => escapeHtml(siteName));
   const sendPage = (req, res) => res.type('html').send(page);
@@ -46,14 +52,14 @@ export function createApp({ siteName = DEFAULT_NAME, emptyRoomMs = 5 * 60_000, h
   app.get('/health', (req, res) => res.send('ok'));
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
-  const rooms = new Map(); // code -> { room, sockets, closeTimer }
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
+  const rooms = new Map(); // code -> { room, sockets (person id -> socket), closeTimer }
 
   function openRoom(code) {
     let entry = rooms.get(code);
     if (!entry) {
       if (rooms.size >= MAX_ROOMS) return null;
-      entry = { room: new Room(code), sockets: new Set(), closeTimer: null };
+      entry = { room: new Room(code), sockets: new Map(), closeTimer: null };
       rooms.set(code, entry);
     }
     clearTimeout(entry.closeTimer);
@@ -106,7 +112,7 @@ export function createApp({ siteName = DEFAULT_NAME, emptyRoomMs = 5 * 60_000, h
 
     socket.on('close', () => {
       if (!entry) return;
-      entry.sockets.delete(socket);
+      entry.sockets.delete(id);
       entry.room.leave(id);
       broadcast(entry, { type: 'log', entry: entry.room.lastEntry });
       broadcastPeople(entry);
@@ -130,7 +136,7 @@ export function createApp({ siteName = DEFAULT_NAME, emptyRoomMs = 5 * 60_000, h
       return null;
     }
     broadcast(entry, { type: 'log', entry: entry.room.lastEntry });
-    entry.sockets.add(socket);
+    entry.sockets.set(id, socket);
     send(socket, {
       type: 'welcome',
       you: id,
@@ -138,14 +144,20 @@ export function createApp({ siteName = DEFAULT_NAME, emptyRoomMs = 5 * 60_000, h
       log: entry.room.log,
       serverTime: Date.now(),
     });
+    getIceServers().then((iceServers) => send(socket, { type: 'ice', iceServers }));
     broadcastPeople(entry);
     return entry;
   }
 
   function handle(entry, id, socket, message) {
     const { room } = entry;
+    const lastLogId = room.lastEntry.id;
     switch (message.type) {
       case 'load':
+        if (room.sharerId) {
+          send(socket, { type: 'problem', reason: 'Someone is sharing a tab. Load a video after they stop.' });
+          return;
+        }
         if (!room.load(id, message.link)) {
           send(socket, { type: 'problem', reason: 'That doesn’t look like a YouTube link.' });
           return;
@@ -167,6 +179,27 @@ export function createApp({ siteName = DEFAULT_NAME, emptyRoomMs = 5 * 60_000, h
       case 'chat':
         if (room.chat(id, message.text)) broadcast(entry, { type: 'log', entry: room.lastEntry });
         return;
+      case 'voice':
+        if (!room.setVoice(id, message.state)) {
+          send(socket, { type: 'voice-full', reason: `Voice is full. It holds ${MAX_VOICES} people.` });
+          return;
+        }
+        announce();
+        return;
+      case 'share':
+        if (message.on ? !room.startShare(id) : !room.stopShare(id)) {
+          if (message.on) send(socket, { type: 'share-taken', reason: 'Someone else is already sharing a tab.' });
+          return;
+        }
+        broadcast(entry, { type: 'playback', playback: room.playback });
+        announce();
+        return;
+      case 'signal':
+        // Two browsers introducing themselves. We pass it on without looking inside.
+        if (entry.sockets.has(message.to) && message.to !== id) {
+          send(entry.sockets.get(message.to), { type: 'signal', from: id, signal: message.signal });
+        }
+        return;
       case 'status':
         room.report(id, message);
         broadcastPeople(entry);
@@ -176,6 +209,12 @@ export function createApp({ siteName = DEFAULT_NAME, emptyRoomMs = 5 * 60_000, h
     }
     broadcast(entry, { type: 'playback', playback: room.playback });
     broadcast(entry, { type: 'log', entry: room.lastEntry });
+
+    /** Someone's voice or sharing changed: say so in the chat, and update the list. */
+    function announce() {
+      if (room.lastEntry.id !== lastLogId) broadcast(entry, { type: 'log', entry: room.lastEntry });
+      broadcastPeople(entry);
+    }
 
     // The room was already in that state, so nothing changed for anyone else.
     function resend() {
@@ -230,7 +269,7 @@ function send(socket, message) {
 
 function broadcast(entry, message) {
   const text = JSON.stringify(message);
-  for (const socket of entry.sockets) {
+  for (const socket of entry.sockets.values()) {
     if (socket.readyState === WebSocket.OPEN) socket.send(text);
   }
 }

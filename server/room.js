@@ -1,6 +1,7 @@
 import { parseVideoLink, positionAt } from '../shared/sync.js';
 
 export const MAX_PEOPLE = 20;
+export const MAX_VOICES = 8; // everyone sends their voice to everyone else, so it adds up fast
 const LOG_LIMIT = 100;
 const TINTS = 8;
 const LONGEST_VIDEO = 24 * 60 * 60;
@@ -20,6 +21,7 @@ export class Room {
     this.log = [];
     this.nextLogId = 1;
     this.playback = { videoId: null, playing: false, position: 0, updatedAt: now() };
+    this.sharerId = null; // who is showing their own tab instead of a YouTube video
   }
 
   join(id, name) {
@@ -27,7 +29,7 @@ export class Room {
     const taken = new Set([...this.people.values()].map((person) => person.tint));
     let tint = 0;
     while (taken.has(tint) && tint < TINTS - 1) tint += 1;
-    const person = { id, name: cleanText(name, 24) || 'Guest', tint, drift: null, state: 'idle' };
+    const person = { id, name: cleanText(name, 24) || 'Guest', tint, drift: null, state: 'idle', voice: 'off' };
     this.people.set(id, person);
     this.record(person, { kind: 'event', action: 'joined' });
     return person;
@@ -37,6 +39,7 @@ export class Room {
     const person = this.people.get(id);
     if (!person) return;
     this.people.delete(id);
+    if (this.sharerId === id) this.sharerId = null;
     this.record(person, { kind: 'event', action: 'left' });
     // Nobody is watching, so hold the video where it is.
     if (this.people.size === 0) this.setPlayback({ playing: false });
@@ -52,7 +55,7 @@ export class Room {
   }
 
   play(id) {
-    if (!this.playback.videoId || this.playback.playing) return false;
+    if (!this.playback.videoId || this.playback.playing || this.sharerId) return false;
     this.setPlayback({ playing: true });
     this.record(this.people.get(id), { kind: 'event', action: 'played', position: this.playback.position });
     return true;
@@ -67,7 +70,7 @@ export class Room {
   }
 
   seek(id, position) {
-    if (!this.playback.videoId || !Number.isFinite(position)) return false;
+    if (!this.playback.videoId || !Number.isFinite(position) || this.sharerId) return false;
     this.setPlayback({ position: clampPosition(position) });
     this.record(this.people.get(id), { kind: 'event', action: 'jumped', position: this.playback.position });
     return true;
@@ -83,7 +86,37 @@ export class Room {
   report(id, { drift, state }) {
     const person = this.people.get(id);
     person.drift = Number.isFinite(drift) ? Math.round(drift * 100) / 100 : null;
-    person.state = ['idle', 'loading', 'paused', 'playing', 'blocked', 'failed'].includes(state) ? state : 'idle';
+    person.state = ['idle', 'loading', 'paused', 'playing', 'blocked', 'failed', 'live'].includes(state) ? state : 'idle';
+  }
+
+  /** `state` is 'on', 'muted' or 'off'. Returns false when voice is full. */
+  setVoice(id, state) {
+    const person = this.people.get(id);
+    if (!['on', 'muted', 'off'].includes(state) || state === person.voice) return true;
+    if (person.voice === 'off') {
+      const talking = this.listPeople().filter((other) => other.voice !== 'off').length;
+      if (talking >= MAX_VOICES) return false;
+      this.record(person, { kind: 'event', action: 'voice-joined' });
+    }
+    if (state === 'off') this.record(person, { kind: 'event', action: 'voice-left' });
+    person.voice = state;
+    return true;
+  }
+
+  /** One person shares at a time. The YouTube video waits where it is. */
+  startShare(id) {
+    if (this.sharerId) return this.sharerId === id;
+    this.sharerId = id;
+    this.setPlayback({ playing: false });
+    this.record(this.people.get(id), { kind: 'event', action: 'share-started' });
+    return true;
+  }
+
+  stopShare(id) {
+    if (this.sharerId !== id) return false;
+    this.sharerId = null;
+    this.record(this.people.get(id), { kind: 'event', action: 'share-stopped' });
+    return true;
   }
 
   /** Every change starts by working out where the video is right now. */
@@ -107,7 +140,7 @@ export class Room {
   }
 
   listPeople() {
-    return [...this.people.values()];
+    return [...this.people.values()].map((person) => ({ ...person, isSharing: person.id === this.sharerId }));
   }
 }
 
