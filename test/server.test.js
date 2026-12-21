@@ -144,3 +144,66 @@ test('the video stops when the last person leaves', async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(app.rooms.get(CODE).room.playback.playing, false);
 });
+
+test('the people list says who is in voice and who is muted', async () => {
+  const rafi = await connect('Rafi');
+  await rafi.next('welcome');
+  rafi.send({ type: 'voice', state: 'on' });
+  assert.equal((await rafi.next('people')).people[0].voice, 'on');
+  rafi.send({ type: 'voice', state: 'muted' });
+  assert.equal((await rafi.next('people')).people[0].voice, 'muted');
+  rafi.send({ type: 'voice', state: 'shouting' });
+  rafi.send({ type: 'voice', state: 'off' });
+  assert.equal((await rafi.next('people')).people[0].voice, 'off');
+});
+
+test('voice holds 8 people', async () => {
+  for (let i = 0; i < 8; i += 1) {
+    const talker = await connect(`P${i}`);
+    talker.send({ type: 'voice', state: 'on' });
+    await talker.next('log', (message) => message.entry.action === 'voice-joined');
+  }
+  const extra = await connect('Extra');
+  extra.send({ type: 'voice', state: 'on' });
+  assert.match((await extra.next('voice-full')).reason, /8 people/);
+});
+
+test('one person shares at a time, and the video waits meanwhile', async () => {
+  const rafi = await connect('Rafi');
+  const maya = await connect('Maya');
+  await maya.next('welcome');
+  rafi.send({ type: 'load', link: LINK });
+  rafi.send({ type: 'play' });
+  await maya.next('playback', (message) => message.playback.playing);
+
+  rafi.send({ type: 'share', on: true });
+  await maya.next('playback', (message) => !message.playback.playing);
+  maya.send({ type: 'share', on: true });
+  assert.ok(await maya.next('share-taken'));
+  maya.send({ type: 'load', link: LINK });
+  assert.match((await maya.next('problem')).reason, /sharing/);
+  maya.send({ type: 'share', on: false }); // only Rafi can stop it
+  const { people } = await maya.next('people', (message) => message.people.some((person) => person.isSharing));
+  assert.equal(people.find((person) => person.isSharing).name, 'Rafi');
+
+  rafi.socket.close(); // leaving stops the share too
+  await maya.next('people', (message) => message.people.every((person) => !person.isSharing));
+  maya.send({ type: 'play' });
+  await maya.next('playback', (message) => message.playback.playing);
+});
+
+test('signals reach only the person they are for, and only in the same room', async () => {
+  const rafi = await connect('Rafi');
+  const maya = await connect('Maya');
+  const tom = await connect('Tom');
+  const stranger = await connect('Stranger', 'BBBBBB');
+  const { you: rafiId } = await rafi.next('welcome');
+  const { you: mayaId } = await maya.next('welcome');
+  await tom.next('welcome');
+  await stranger.next('welcome');
+  stranger.send({ type: 'signal', to: mayaId, signal: 'from outside' });
+  rafi.send({ type: 'signal', to: mayaId, signal: { candidate: 'x' } });
+  assert.deepEqual(await maya.next('signal'), { type: 'signal', from: rafiId, signal: { candidate: 'x' } });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(tom.inbox.some((message) => message.type === 'signal'), false);
+});
