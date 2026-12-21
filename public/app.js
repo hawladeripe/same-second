@@ -75,7 +75,7 @@ function randomCode() {
 function startRoom(code, name) {
   $('room').hidden = false;
   $('room-code').textContent = code;
-  document.title = `Room ${code} on AraM`;
+  document.title = `Room ${code} on Same Second`;
 
   const people = new PeopleList($('people'));
   let youId = null;
@@ -288,9 +288,9 @@ function setIcon(button, icon, label) {
 
 // Storage can be switched off in private windows, so never rely on it.
 function remember(key, value) {
-  try { localStorage.setItem(`aram:${key}`, value); } catch { /* not important */ }
+  try { localStorage.setItem(`same-second:${key}`, value); } catch { /* not important */ }
 }
 
 function recall(key) {
-  try { return localStorage.getItem(`aram:${key}`) ?? ''; } catch { return ''; }
+  try { return localStorage.getItem(`same-second:${key}`) ?? ''; } catch { return ''; }
 }
