@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,7 @@ import { normalizeCode } from '../shared/sync.js';
 import { MAX_PEOPLE, Room } from './room.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DEFAULT_NAME = 'Same Second';
 const MAX_ROOMS = 500;
 const MAX_MESSAGES_PER_SECOND = 20;
 
@@ -22,7 +24,11 @@ const CONTENT_POLICY = [
 ].join('; ');
 
 /** Build the HTTP + WebSocket server. Tests call this too, on a random port. */
-export function createApp({ emptyRoomMs = 5 * 60_000, heartbeatMs = 30_000 } = {}) {
+export function createApp({ siteName = DEFAULT_NAME, emptyRoomMs = 5 * 60_000, heartbeatMs = 30_000 } = {}) {
+  const page = readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8')
+    .replaceAll(DEFAULT_NAME, () => escapeHtml(siteName));
+  const sendPage = (req, res) => res.type('html').send(page);
+
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -34,10 +40,10 @@ export function createApp({ emptyRoomMs = 5 * 60_000, heartbeatMs = 30_000 } = {
     });
     next();
   });
+  app.get(['/', '/index.html', '/r/:code'], sendPage);
   app.use(express.static(path.join(ROOT, 'public')));
   app.use('/shared', express.static(path.join(ROOT, 'shared')));
   app.get('/health', (req, res) => res.send('ok'));
-  app.get('/r/:code', (req, res) => res.sendFile(path.join(ROOT, 'public', 'index.html')));
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
@@ -203,6 +209,10 @@ export function createApp({ emptyRoomMs = 5 * 60_000, heartbeatMs = 30_000 } = {
   server.on('close', () => clearInterval(heartbeat));
 
   return { server, wss, rooms };
+}
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
 function parseMessage(raw) {
