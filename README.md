@@ -1,4 +1,4 @@
-# AraM
+# Same Second
 
 Watch YouTube with other people, in sync. Open a room, send the link, press play once and it plays for everyone.
 
