@@ -1,9 +1,11 @@
 import { CODE_LENGTH, CODE_LETTERS, formatTime, normalizeCode, parseVideoLink } from '/shared/sync.js';
 import { Connection } from './connection.js';
+import { Fullscreen } from './fullscreen.js';
 import { element, PeopleList } from './people.js';
 import { SyncedPlayer } from './player.js';
 
 const $ = (id) => document.getElementById(id);
+const siteName = document.title; // set by the server
 
 const codeInUrl = location.pathname.match(/^\/r\/([^/]+)\/?$/)?.[1];
 showLobby(normalizeCode(codeInUrl));
@@ -75,7 +77,7 @@ function randomCode() {
 function startRoom(code, name) {
   $('room').hidden = false;
   $('room-code').textContent = code;
-  document.title = `Room ${code} on Same Second`;
+  document.title = `Room ${code} on ${siteName}`;
 
   const people = new PeopleList($('people'));
   let youId = null;
@@ -213,11 +215,10 @@ function startRoom(code, name) {
     }
   });
 
-  $('fullscreen').hidden = !document.fullscreenEnabled;
-  $('fullscreen').addEventListener('click', () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else $('stage').requestFullscreen();
+  const fullscreen = new Fullscreen($('stage'), (isFull) => {
+    setIcon($('fullscreen'), isFull ? 'exit-full' : 'full', isFull ? 'Leave full screen' : 'Full screen');
   });
+  $('fullscreen').addEventListener('click', () => fullscreen.toggle());
 
   // ---- Forms ----
 

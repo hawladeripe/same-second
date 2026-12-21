@@ -200,10 +200,6 @@ input[type='range']:disabled { cursor: default; }
 #seek { flex: 1; min-width: 0; }
 #volume { width: 6rem; }
 
-.stage:fullscreen { display: flex; flex-direction: column; background: #000; }
-.stage:fullscreen .screen { flex: 1; aspect-ratio: auto; max-height: none; }
-.stage:fullscreen .controls { padding: 0.5rem 1rem; }
-
 .below {
   grid-area: below;
   display: grid;
@@ -258,4 +254,26 @@ input[type='range']:disabled { cursor: default; }
 
 @media (max-width: 36rem) {
   .wordmark-big { font-size: 20vw; }
+}
+
+/* ---- Full screen ---- */
+/* Last in the file, so these win over the phone layout above. */
+
+.no-scroll { overflow: hidden; }
+.stage.is-full { position: fixed; inset: 0; z-index: 10; background: #000; }
+.is-full .stage-frame { display: flex; flex-direction: column; height: 100%; }
+.is-full .screen { flex: 1; min-height: 0; max-height: none; width: 100%; margin: 0; aspect-ratio: auto; }
+.is-full .controls { padding: 0.25rem 1rem; }
+
+/* A phone held upright whose screen we could not turn: turn the player instead. */
+@media (orientation: portrait) and (pointer: coarse) and (max-width: 37.5rem) {
+  .is-full .stage-frame {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 100vh;
+    width: 100dvh;
+    height: 100vw;
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
 }

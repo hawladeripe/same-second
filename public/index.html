@@ -17,6 +17,7 @@
   <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></symbol>
   <symbol id="icon-sound" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm12.5 3a3.5 3.5 0 0 0-2-3.15v6.3a3.5 3.5 0 0 0 2-3.15m-2-8v2.1a6 6 0 0 1 0 11.8V20a8 8 0 0 0 0-16"/></symbol>
   <symbol id="icon-muted" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm18.4.9L20 8.5l-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4-2.4-2.4z"/></symbol>
+  <symbol id="icon-exit-full" viewBox="0 0 24 24"><path d="M9 4v5H4V7h3V4zm6 0h2v3h3v2h-5zM4 15h5v5H7v-3H4zm11 0h5v2h-3v3h-2z"/></symbol>
   <symbol id="icon-full" viewBox="0 0 24 24"><path d="M4 9V4h5v2H6v3zm11-5h5v5h-2V6h-3zM6 15v3h3v2H4v-5zm12 0h2v5h-5v-2h3z"/></symbol>
 </svg>
 
@@ -56,18 +57,20 @@
   <p class="notice" id="notice" role="status" hidden></p>
 
   <section class="stage" id="stage" aria-label="Video">
-    <div class="screen">
-      <div id="player"></div>
-      <p class="empty" id="empty">Paste a YouTube link below to put it on everyone’s screen.</p>
-    </div>
-    <div class="controls">
-      <button class="icon-button" id="toggle" aria-label="Play for everyone" disabled><svg><use href="#icon-play"/></svg></button>
-      <span class="time" id="time">0:00</span>
-      <input type="range" id="seek" min="0" max="0" step="1" value="0" aria-label="Jump to a time, for everyone" disabled>
-      <span class="time" id="duration">0:00</span>
-      <button class="icon-button" id="mute" aria-label="Mute, only for you"><svg><use href="#icon-sound"/></svg></button>
-      <input type="range" id="volume" min="0" max="100" value="100" aria-label="Volume, only for you">
-      <button class="icon-button" id="fullscreen" aria-label="Full screen"><svg><use href="#icon-full"/></svg></button>
+    <div class="stage-frame">
+      <div class="screen">
+        <div id="player"></div>
+        <p class="empty" id="empty">Paste a YouTube link below to put it on everyone’s screen.</p>
+      </div>
+      <div class="controls">
+        <button class="icon-button" id="toggle" aria-label="Play for everyone" disabled><svg><use href="#icon-play"/></svg></button>
+        <span class="time" id="time">0:00</span>
+        <input type="range" id="seek" min="0" max="0" step="1" value="0" aria-label="Jump to a time, for everyone" disabled>
+        <span class="time" id="duration">0:00</span>
+        <button class="icon-button" id="mute" aria-label="Mute, only for you"><svg><use href="#icon-sound"/></svg></button>
+        <input type="range" id="volume" min="0" max="100" value="100" aria-label="Volume, only for you">
+        <button class="icon-button" id="fullscreen" aria-label="Full screen"><svg><use href="#icon-full"/></svg></button>
+      </div>
     </div>
   </section>
 
