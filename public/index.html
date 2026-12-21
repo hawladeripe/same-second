@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Same Second</title>
+  <meta name="description" content="Watch YouTube together, in sync.">
+  <meta name="theme-color" content="#4a1220">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+
+<svg hidden>
+  <symbol id="icon-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
+  <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></symbol>
+  <symbol id="icon-sound" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm12.5 3a3.5 3.5 0 0 0-2-3.15v6.3a3.5 3.5 0 0 0 2-3.15m-2-8v2.1a6 6 0 0 1 0 11.8V20a8 8 0 0 0 0-16"/></symbol>
+  <symbol id="icon-muted" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm18.4.9L20 8.5l-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4-2.4-2.4z"/></symbol>
+  <symbol id="icon-full" viewBox="0 0 24 24"><path d="M4 9V4h5v2H6v3zm11-5h5v5h-2V6h-3zM6 15v3h3v2H4v-5zm12 0h2v5h-5v-2h3z"/></symbol>
+</svg>
+
+<main id="lobby" class="lobby" hidden>
+  <h1 class="wordmark wordmark-big">Same Second</h1>
+  <div class="lobby-body">
+    <div>
+      <p class="lead" id="lobby-lead">Watch YouTube with people who aren’t in the room. One of you presses play, and it plays for everyone.</p>
+      <form id="start-form" class="stack">
+        <label for="name">Your name</label>
+        <input id="name" name="name" maxlength="24" autocomplete="nickname" required>
+        <button class="button" id="start-button">Start a room</button>
+      </form>
+      <form id="code-form" class="stack">
+        <label for="code">Have a room code?</label>
+        <div class="inline">
+          <input id="code" name="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+          <button class="button button-quiet">Join room</button>
+        </div>
+      </form>
+      <p class="form-error" id="lobby-error" role="alert"></p>
+    </div>
+    <figure class="demo">
+      <div class="people" id="demo-people" aria-hidden="true"></div>
+      <figcaption>Each dot is one person’s player. Anyone who falls behind is brought back to the line.</figcaption>
+    </figure>
+  </div>
+</main>
+
+<div id="room" class="room" hidden>
+  <header class="bar">
+    <a class="wordmark" href="/">Same Second</a>
+    <p class="room-code">Room <strong id="room-code"></strong></p>
+    <button class="button button-quiet" id="invite">Copy invite link</button>
+  </header>
+
+  <p class="notice" id="notice" role="status" hidden></p>
+
+  <section class="stage" id="stage" aria-label="Video">
+    <div class="screen">
+      <div id="player"></div>
+      <p class="empty" id="empty">Paste a YouTube link below to put it on everyone’s screen.</p>
+    </div>
+    <div class="controls">
+      <button class="icon-button" id="toggle" aria-label="Play for everyone" disabled><svg><use href="#icon-play"/></svg></button>
+      <span class="time" id="time">0:00</span>
+      <input type="range" id="seek" min="0" max="0" step="1" value="0" aria-label="Jump to a time, for everyone" disabled>
+      <span class="time" id="duration">0:00</span>
+      <button class="icon-button" id="mute" aria-label="Mute, only for you"><svg><use href="#icon-sound"/></svg></button>
+      <input type="range" id="volume" min="0" max="100" value="100" aria-label="Volume, only for you">
+      <button class="icon-button" id="fullscreen" aria-label="Full screen"><svg><use href="#icon-full"/></svg></button>
+    </div>
+  </section>
+
+  <section class="below">
+    <form id="load-form" class="load">
+      <label for="link">YouTube link</label>
+      <div class="inline">
+        <input id="link" name="link" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…" required>
+        <button class="button">Load video</button>
+      </div>
+      <p class="form-error" id="load-error" role="alert"></p>
+    </form>
+    <div>
+      <h2>In the room</h2>
+      <div class="people" id="people"></div>
+    </div>
+  </section>
+
+  <section class="chat">
+    <h2>Chat</h2>
+    <ol id="log" class="log" role="log" aria-label="Chat messages" tabindex="0"></ol>
+    <form id="chat-form" class="inline">
+      <input id="chat" name="chat" maxlength="500" autocomplete="off" aria-label="Message" placeholder="Say something" required>
+      <button class="button button-quiet">Send</button>
+    </form>
+  </section>
+</div>
+
+</body>
+</html>
