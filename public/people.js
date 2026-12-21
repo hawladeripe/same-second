@@ -26,7 +26,15 @@ export class PeopleList {
       row.dot.style.left = `${50 + offset * 50}%`;
       row.dot.classList.toggle('dot-unknown', !known);
       row.note.textContent = describe(person);
+      row.mic.toggleAttribute('hidden', !person.voice || person.voice === 'off');
+      row.mic.querySelector('use').setAttribute('href', person.voice === 'muted' ? '#icon-mic-off' : '#icon-mic');
+      row.mic.setAttribute('aria-label', person.voice === 'muted' ? 'In voice, muted' : 'In voice');
     }
+  }
+
+  /** Light up the people who are speaking. */
+  setTalking(ids) {
+    for (const [id, row] of this.rows) row.root.classList.toggle('is-talking', ids.has(id));
   }
 
   addRow(person) {
@@ -37,15 +45,20 @@ export class PeopleList {
     const note = element('span', 'person-note');
     track.setAttribute('aria-hidden', 'true');
     track.append(dot);
-    root.append(name, track, note);
+    const label = element('span', 'person-label');
+    const mic = createIcon('mic');
+    label.append(name, mic);
+    root.append(label, track, note);
     this.container.append(root);
-    const row = { root, name, dot, note };
+    const row = { root, name, mic, dot, note };
     this.rows.set(person.id, row);
     return row;
   }
 }
 
-function describe({ state, drift }) {
+function describe({ state, drift, isSharing }) {
+  if (isSharing) return 'Sharing';
+  if (state === 'live') return 'Live';
   if (state === 'idle') return 'Ready';
   if (state === 'loading') return 'Loading';
   if (state === 'blocked') return 'Needs a click';
@@ -61,4 +74,14 @@ export function element(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function createIcon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  svg.setAttribute('class', 'person-mic');
+  svg.setAttribute('role', 'img');
+  use.setAttribute('href', `#icon-${name}`);
+  svg.append(use);
+  return svg;
 }

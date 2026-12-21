@@ -1,6 +1,7 @@
 import { CODE_LENGTH, CODE_LETTERS, formatTime, normalizeCode, parseVideoLink } from '/shared/sync.js';
 import { Connection } from './connection.js';
 import { Fullscreen } from './fullscreen.js';
+import { canShare, Live } from './live.js';
 import { element, PeopleList } from './people.js';
 import { SyncedPlayer } from './player.js';
 
@@ -83,7 +84,7 @@ function startRoom(code, name) {
   let youId = null;
   let isSeeking = false;
   let offline = false;
-  let problem = null;
+  const problems = new Map(); // where it came from -> what to tell the person
 
   const connection = new Connection({
     code,
@@ -99,10 +100,15 @@ function startRoom(code, name) {
     mountId: 'player',
     serverNow: connection.serverNow,
     send: (message) => connection.send(message),
-    onProblem: (text) => {
-      problem = text;
-      showNotice();
-    },
+    onProblem: (text) => setProblem('player', text),
+  });
+
+  const live = new Live({
+    send: (message) => connection.send(message),
+    video: $('shared'),
+    onChange: refreshLive,
+    onTalking: (ids) => people.setTalking(ids),
+    onProblem: (text, about = 'live') => setProblem(about, text),
   });
   player.setVolume(Number(recall('volume') || 100));
 
@@ -119,6 +125,21 @@ function startRoom(code, name) {
         break;
       case 'people':
         people.render(message.people, youId);
+        live.setPeople(message.people);
+        break;
+      case 'ice':
+        live.start(youId, message.iceServers);
+        break;
+      case 'signal':
+        live.receive(message);
+        break;
+      case 'voice-full':
+        live.leaveVoice();
+        setProblem('live', message.reason);
+        break;
+      case 'share-taken':
+        live.stopShare();
+        setProblem('live', message.reason);
         break;
       case 'log':
         addToLog(message.entry);
@@ -127,17 +148,35 @@ function startRoom(code, name) {
         $('load-error').textContent = message.reason;
         break;
       case 'refused':
-        problem = message.reason;
-        showNotice();
+        setProblem('room', message.reason);
         break;
     }
   }
 
   function onPlayback(playback) {
     player.apply(playback);
-    $('empty').hidden = Boolean(playback.videoId);
-    // House lights: the page goes dark while the video plays and comes up when it stops.
-    document.body.classList.toggle('lights-down', playback.playing);
+    refreshLive();
+  }
+
+  /** Switch the screen between the YouTube video and a shared tab, and update the buttons. */
+  function refreshLive() {
+    const { sharer } = live;
+    const isYou = sharer?.id === youId;
+    $('stage').classList.toggle('is-live', Boolean(sharer));
+    $('shared').hidden = !sharer;
+    $('live-note').hidden = !sharer;
+    $('live-note').textContent = isYou ? 'Everyone sees your tab. Play and pause it there.' : `Live from ${sharer?.name}’s tab`;
+    $('empty').hidden = Boolean(sharer || player.room.videoId);
+    // House lights: the page goes dark while something plays and comes up when it stops.
+    document.body.classList.toggle('lights-down', Boolean(sharer || player.room.playing));
+
+    $('voice').textContent = live.isInVoice ? 'Leave voice' : 'Join voice';
+    $('voice-hint').hidden = live.isInVoice;
+    $('mic').hidden = !live.isInVoice;
+    $('stage').classList.toggle('in-voice', live.isInVoice);
+    setIcon($('mic'), live.isMuted ? 'mic-off' : 'mic', live.isMuted ? 'Unmute your microphone' : 'Mute your microphone');
+    $('share').textContent = live.isSharing ? 'Stop sharing' : 'Share a tab';
+    $('share').disabled = Boolean(sharer && !isYou);
     refreshControls();
   }
 
@@ -146,7 +185,9 @@ function startRoom(code, name) {
     player.follow();
     refreshControls();
   }, 500);
-  setInterval(() => connection.send({ type: 'status', ...player.status() }), 1000);
+  setInterval(() => {
+    connection.send({ type: 'status', ...(live.sharer ? live.status() : player.status()) });
+  }, 1000);
 
   // A phone pauses everything in the background, so catch up as soon as it is back.
   document.addEventListener('visibilitychange', () => {
@@ -170,8 +211,14 @@ function startRoom(code, name) {
     $('time').textContent = formatTime(seconds);
   }
 
+  function setProblem(about, text) {
+    if (text) problems.set(about, text);
+    else problems.delete(about);
+    showNotice();
+  }
+
   function showNotice() {
-    const text = offline ? 'Connection lost. Trying to get back in…' : problem;
+    const text = offline ? 'Connection lost. Trying to get back in…' : [...problems.values()].at(-1);
     $('notice').textContent = text ?? '';
     $('notice').hidden = !text;
   }
@@ -181,7 +228,7 @@ function startRoom(code, name) {
   $('toggle').addEventListener('click', () => player.toggle());
   document.addEventListener('keydown', (event) => {
     const isFree = event.target === document.body;
-    if (event.key === ' ' && isFree && player.room.videoId) {
+    if (event.key === ' ' && isFree && player.room.videoId && !live.sharer) {
       event.preventDefault();
       player.toggle();
     }
@@ -198,10 +245,12 @@ function startRoom(code, name) {
 
   const volume = $('volume');
   volume.value = player.volume;
+  live.setVolume(player.volume);
   let volumeBeforeMute = player.volume || 100;
   const setVolume = (value) => {
     volume.value = value;
     player.setVolume(value);
+    live.setVolume(value);
     remember('volume', value || volumeBeforeMute);
     setIcon($('mute'), value ? 'sound' : 'muted', value ? 'Mute, only for you' : 'Unmute, only for you');
   };
@@ -219,6 +268,14 @@ function startRoom(code, name) {
     setIcon($('fullscreen'), isFull ? 'exit-full' : 'full', isFull ? 'Leave full screen' : 'Full screen');
   });
   $('fullscreen').addEventListener('click', () => fullscreen.toggle());
+
+  $('voice').addEventListener('click', () => (live.isInVoice ? live.leaveVoice() : live.joinVoice()));
+  $('mic').addEventListener('click', () => live.toggleMute());
+  $('share').addEventListener('click', () => (live.isSharing ? live.stopShare() : live.startShare()));
+  if (!canShare) {
+    $('share').hidden = true;
+    $('share-hint').textContent = 'Not on YouTube? Someone on a computer can share a tab with the room. You can watch it here.';
+  }
 
   // ---- Forms ----
 
@@ -278,6 +335,10 @@ function describeEvent({ name, action, position }) {
     case 'paused': return `${name} paused at ${formatTime(position)}`;
     case 'jumped': return `${name} jumped to ${formatTime(position)}`;
     case 'ended': return 'The video ended';
+    case 'voice-joined': return `${name} joined voice`;
+    case 'voice-left': return `${name} left voice`;
+    case 'share-started': return `${name} started sharing a tab`;
+    case 'share-stopped': return `${name} stopped sharing`;
     default: return '';
   }
 }
