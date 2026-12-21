@@ -85,6 +85,19 @@ test('someone who joins late gets the current position', async () => {
   assert.ok(position >= 30.35 && position < 31, `position was ${position}`);
 });
 
+test('the page shows the name the server was given, safely', async () => {
+  const named = createApp({ siteName: 'Film <Club>' });
+  named.server.listen(0);
+  await once(named.server, 'listening');
+  for (const path of ['/', '/r/K7QF2M']) {
+    const page = await (await fetch(`http://localhost:${named.server.address().port}${path}`)).text();
+    assert.match(page, /<title>Film &#60;Club&#62;<\/title>/);
+    assert.doesNotMatch(page, /Same Second/);
+  }
+  named.server.closeAllConnections();
+  named.server.close();
+});
+
 test('rooms are separate', async () => {
   const rafi = await connect('Rafi', 'AAAAAA');
   const maya = await connect('Maya', 'BBBBBB');
