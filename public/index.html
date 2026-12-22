@@ -82,9 +82,8 @@
   <section class="stage" id="stage" aria-label="Video">
     <div class="stage-frame">
       <div class="screen">
-        <div id="player"></div>
         <video id="shared" class="shared" playsinline hidden></video>
-        <p class="empty" id="empty">Paste a YouTube link below to put it on everyone’s screen.</p>
+        <p class="empty" id="empty">Paste a video link below to put it on everyone’s screen.</p>
       </div>
       <div class="controls">
         <button class="icon-button" id="toggle" aria-label="Play for everyone" disabled><svg><use href="#icon-play"/></svg></button>
@@ -103,15 +102,21 @@
   <section class="below">
     <div class="load">
       <form id="load-form">
-        <label for="link">YouTube link</label>
+        <label for="site">Show a video from</label>
+        <select id="site"></select>
+        <label for="link" class="visually-hidden">Link to the video</label>
         <div class="inline">
-          <input id="link" name="link" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…" required>
+          <input id="link" name="link" inputmode="url" autocomplete="off" required>
           <button class="button">Load video</button>
         </div>
+        <p class="hint" id="site-hint" hidden>This website can’t be synced. Everyone gets its own player and presses play themselves.</p>
         <p class="form-error" id="load-error" role="alert"></p>
       </form>
-      <p class="hint" id="share-hint">Not on YouTube? Open the site in another tab, press play there, and share that tab with the room.</p>
-      <button class="button button-quiet" id="share">Share a tab</button>
+      <p class="hint" id="share-hint">Website not in the list? Open it in another tab, press play there, and share that tab with the room.</p>
+      <div class="inline">
+        <button class="button button-quiet" id="share">Share a tab</button>
+        <button class="button button-quiet" id="share-silent" hidden>Share without sound</button>
+      </div>
     </div>
     <div>
       <div class="people-head">

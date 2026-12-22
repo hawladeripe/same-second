@@ -1,4 +1,5 @@
-import { CODE_LENGTH, CODE_LETTERS, formatTime, normalizeCode, parseVideoLink } from '/shared/sync.js';
+import { matchLink } from '/shared/links.js';
+import { CODE_LENGTH, CODE_LETTERS, formatTime, normalizeCode } from '/shared/sync.js';
 import { Connection } from './connection.js';
 import { Fullscreen } from './fullscreen.js';
 import { canShare, Live } from './live.js';
@@ -86,6 +87,7 @@ function startRoom(code, name, isPrivate) {
     onRemove: (person) => connection.send({ type: 'remove', id: person.id }),
   });
   let youId = null;
+  let sites = [];
   let isSeeking = false;
   let offline = false;
   const problems = new Map(); // where it came from -> what to tell the person
@@ -102,7 +104,7 @@ function startRoom(code, name, isPrivate) {
   });
 
   const player = new SyncedPlayer({
-    mountId: 'player',
+    screen: document.querySelector('.screen'),
     serverNow: connection.serverNow,
     send: (message) => connection.send(message),
     onProblem: (text) => setProblem('player', text),
@@ -126,6 +128,7 @@ function startRoom(code, name, isPrivate) {
         $('host').hidden = true; // until the server says we are the host
         $('log').replaceChildren();
         message.log.forEach(addToLog);
+        showSites(message.sites);
         onPlayback(message.playback);
         break;
       case 'playback':
@@ -136,6 +139,9 @@ function startRoom(code, name, isPrivate) {
         live.setPeople(message.people);
         connection.isPrivate = message.isPrivate; // so we can say so if the server restarts
         $('room-kind').textContent = message.isPrivate ? 'Private room' : 'Room';
+        break;
+      case 'sites':
+        showSites(message.sites);
         break;
       case 'host':
         showHostTools(message);
@@ -181,8 +187,8 @@ function startRoom(code, name, isPrivate) {
   function end(reason) {
     timers.forEach(clearInterval);
     live.stop();
-    player.ready = false;
-    $('room').remove(); // this also stops the video
+    player.close();
+    $('room').remove();
     $('gate').remove();
     document.body.classList.remove('lights-down');
     $('ended-reason').textContent = reason;
@@ -198,11 +204,16 @@ function startRoom(code, name, isPrivate) {
   function refreshLive() {
     const { sharer } = live;
     const isYou = sharer?.id === youId;
+    const { source } = player.room;
+    const isOwnPlayer = !sharer && !player.canSync; // a website's own player, which we can't control
     $('stage').classList.toggle('is-live', Boolean(sharer));
+    $('stage').classList.toggle('no-controls', Boolean(sharer) || isOwnPlayer);
     $('shared').hidden = !sharer;
-    $('live-note').hidden = !sharer;
-    $('live-note').textContent = isYou ? 'Everyone sees your tab. Play and pause it there.' : `Live from ${sharer?.name}’s tab`;
-    $('empty').hidden = Boolean(sharer || player.room.videoId);
+    $('live-note').hidden = !sharer && !isOwnPlayer;
+    if (isOwnPlayer) $('live-note').textContent = `${source.site} can’t be synced. Count down together, then everyone presses play.`;
+    else if (isYou) $('live-note').textContent = 'Everyone sees your tab. Play and pause it there.';
+    else if (sharer) $('live-note').textContent = `Live from ${sharer.name}’s tab`;
+    $('empty').hidden = Boolean(sharer || source);
     // House lights: the page goes dark while something plays and comes up when it stops.
     document.body.classList.toggle('lights-down', Boolean(sharer || player.room.playing));
 
@@ -213,6 +224,7 @@ function startRoom(code, name, isPrivate) {
     setIcon($('mic'), live.isMuted ? 'mic-off' : 'mic', live.isMuted ? 'Unmute your microphone' : 'Mute your microphone');
     $('share').textContent = live.isSharing ? 'Stop sharing' : 'Share a tab';
     $('share').disabled = Boolean(sharer && !isYou);
+    $('share-silent').hidden = !live.isWaitingSilently;
     refreshControls();
   }
 
@@ -233,9 +245,9 @@ function startRoom(code, name, isPrivate) {
   });
 
   function refreshControls() {
-    const { videoId, playing } = player.room;
+    const { source, playing } = player.room;
     const duration = player.duration();
-    $('toggle').disabled = !videoId;
+    $('toggle').disabled = !source;
     setIcon($('toggle'), playing ? 'pause' : 'play', playing ? 'Pause for everyone' : 'Play for everyone');
     $('seek').disabled = !duration;
     $('seek').max = Math.floor(duration);
@@ -266,7 +278,7 @@ function startRoom(code, name, isPrivate) {
   $('toggle').addEventListener('click', () => player.toggle());
   document.addEventListener('keydown', (event) => {
     const isFree = event.target === document.body;
-    if (event.key === ' ' && isFree && player.room.videoId && !live.sharer) {
+    if (event.key === ' ' && isFree && player.room.source && !live.sharer) {
       event.preventDefault();
       player.toggle();
     }
@@ -310,9 +322,10 @@ function startRoom(code, name, isPrivate) {
   $('voice').addEventListener('click', () => (live.isInVoice ? live.leaveVoice() : live.joinVoice()));
   $('mic').addEventListener('click', () => live.toggleMute());
   $('share').addEventListener('click', () => (live.isSharing ? live.stopShare() : live.startShare()));
+  $('share-silent').addEventListener('click', () => live.shareSilently());
   if (!canShare) {
     $('share').hidden = true;
-    $('share-hint').textContent = 'Not on YouTube? Someone on a computer can share a tab with the room. You can watch it here.';
+    $('share-hint').textContent = 'Website not in the list? Someone on a computer can share a tab with the room. You can watch it here.';
   }
 
   // ---- For the host ----
@@ -346,11 +359,43 @@ function startRoom(code, name, isPrivate) {
 
   // ---- Forms ----
 
+  function chosenSite() {
+    return sites.find((site) => site.id === $('site').value) ?? sites[0];
+  }
+
+  function showSites(list) {
+    const chosen = $('site').value;
+    sites = list;
+    $('site').replaceChildren(...sites.map((site) => new Option(site.name, site.id)));
+    if (sites.some((site) => site.id === chosen)) $('site').value = chosen;
+    showExample();
+  }
+
+  function showExample() {
+    const site = chosenSite();
+    $('link').placeholder = site.example;
+    $('site-hint').hidden = site.kind !== 'embed';
+  }
+
+  $('site').addEventListener('change', () => {
+    $('load-error').textContent = '';
+    showExample();
+  });
+
+  // Paste a link from another website, and the choice follows by itself.
+  $('link').addEventListener('input', () => {
+    const match = matchLink($('link').value, sites);
+    if (!match || match.site.id === $('site').value) return;
+    $('site').value = match.site.id;
+    showExample();
+  });
+
   $('load-form').addEventListener('submit', (event) => {
     event.preventDefault();
     const link = $('link').value;
-    if (!parseVideoLink(link)) {
-      $('load-error').textContent = 'That doesn’t look like a YouTube link. Copy it from the address bar or the Share button.';
+    if (!matchLink(link, sites)) {
+      const site = chosenSite();
+      $('load-error').textContent = `That isn’t a link to a ${site.name} video. It should look like ${site.example}`;
       return;
     }
     $('load-error').textContent = '';
@@ -399,11 +444,11 @@ async function copy(button, text, done) {
   }, 2000);
 }
 
-function describeEvent({ name, action, position }) {
+function describeEvent({ name, action, position, site, title }) {
   switch (action) {
     case 'joined': return `${name} joined`;
     case 'left': return `${name} left`;
-    case 'loaded': return `${name} loaded a new video`;
+    case 'loaded': return title ? `${name} loaded “${title}”` : `${name} loaded a video from ${site}`;
     case 'played': return `${name} pressed play at ${formatTime(position)}`;
     case 'paused': return `${name} paused at ${formatTime(position)}`;
     case 'jumped': return `${name} jumped to ${formatTime(position)}`;

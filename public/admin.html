@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Websites on Same Second</title>
+  <meta name="theme-color" content="#4a1220">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/admin.js"></script>
+</head>
+<body>
+<div class="admin">
+  <header class="bar">
+    <a class="wordmark" href="/">Same Second</a>
+    <button class="button button-quiet" id="logout" hidden>Log out</button>
+  </header>
+
+  <main id="off" hidden>
+    <h1>The admin page is switched off</h1>
+    <p>Choose a password of at least 10 characters. In your hosting settings, save it as an environment variable called <strong>ADMIN_PASSWORD</strong>, then restart the app.</p>
+  </main>
+
+  <main id="login" hidden>
+    <h1>Admin login</h1>
+    <form id="login-form" class="stack gate">
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button class="button">Log in</button>
+      <p class="form-error" id="login-error" role="alert"></p>
+    </form>
+  </main>
+
+  <main id="manage" hidden>
+    <h1>Websites people can choose from</h1>
+    <p class="notice" id="not-lasting" hidden>Websites you add here are lost when the server restarts. Connect the free database from the README to keep them.</p>
+    <p class="form-error" id="list-error" role="alert"></p>
+    <ul class="site-list" id="site-list"></ul>
+
+    <h2>Add a website</h2>
+    <form id="add-form" class="stack add-form">
+      <label for="site-name">Name</label>
+      <input id="site-name" maxlength="30" autocomplete="off" required>
+
+      <fieldset>
+        <legend>How does it give you its videos?</legend>
+        <label class="check"><input type="radio" name="kind" value="file" checked>
+          <span><strong>Video files.</strong> The link ends in .mp4 or similar. Plays in sync.</span></label>
+        <label class="check"><input type="radio" name="kind" value="embed">
+          <span><strong>An embed player.</strong> People see the video, but it can’t be synced. Everyone presses play themselves.</span></label>
+      </fieldset>
+
+      <div class="stack" id="file-fields">
+        <label for="host">Website address</label>
+        <input id="host" placeholder="videos.example.com" autocomplete="off">
+      </div>
+
+      <div class="stack" id="embed-fields" hidden>
+        <p class="hint">Write {id} where the video’s own code goes. For Dailymotion that would be <code>https://www.dailymotion.com/video/{id}</code> and <code>https://geo.dailymotion.com/player.html?video={id}</code>. You find the player address on the website, under “Share” and then “Embed”.</p>
+        <label for="page">Address of a video page</label>
+        <input id="page" placeholder="https://example.com/video/{id}" autocomplete="off">
+        <label for="embed">Address of its player</label>
+        <input id="embed" placeholder="https://example.com/embed/{id}" autocomplete="off">
+      </div>
+
+      <label for="test-link">Try it with a real video link</label>
+      <div class="inline">
+        <input id="test-link" inputmode="url" autocomplete="off">
+        <button class="button button-quiet" type="button" id="check">Check</button>
+      </div>
+      <p class="verdict" id="verdict" role="status"></p>
+      <div class="preview" id="preview" hidden></div>
+
+      <button class="button">Add website</button>
+      <p class="form-error" id="add-error" role="alert"></p>
+      <p class="hint">Only add websites that allow their videos to be shown elsewhere. Netflix and other paid services block this on purpose.</p>
+    </form>
+  </main>
+</div>
+</body>
+</html>

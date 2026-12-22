@@ -27,6 +27,7 @@ export class Live {
     this.mic = null;
     this.isMuted = false;
     this.screen = null;
+    this.silentScreen = null; // picked, but it came without sound
     this.volume = 100;
 
     this.peers = new Peers({
@@ -88,9 +89,11 @@ export class Live {
   stop() {
     this.mic?.getTracks().forEach((track) => track.stop());
     this.screen?.getTracks().forEach((track) => track.stop());
+    this.silentScreen?.getTracks().forEach((track) => track.stop());
     this.meter?.close();
     this.mic = null;
     this.screen = null;
+    this.silentScreen = null;
     this.meter = null;
     this.people = [];
     this.peers.start(null, []);
@@ -141,6 +144,7 @@ export class Live {
 
   async startShare() {
     this.onProblem(null);
+    this.dropSilent();
     let screen;
     try {
       screen = await navigator.mediaDevices.getDisplayMedia({
@@ -154,13 +158,42 @@ export class Live {
     } catch {
       return; // they closed the picker
     }
+    if (screen.getAudioTracks().length > 0) {
+      this.share(screen);
+      return;
+    }
+    // Nobody would hear anything, and the person sharing would not notice, because they do.
+    this.silentScreen = screen;
+    screen.getVideoTracks()[0].addEventListener('ended', () => this.dropSilent());
+    this.onProblem('Not shared yet, because it came without sound. Press “Share a tab” again, pick a tab (not a window or the whole screen), and turn on “Also share tab audio”. This needs Chrome or Edge. Earphones are fine.');
+    this.onChange();
+  }
+
+  get isWaitingSilently() {
+    return Boolean(this.silentScreen);
+  }
+
+  /** They know there is no sound, and want to share anyway. */
+  shareSilently() {
+    const screen = this.silentScreen;
+    this.silentScreen = null;
+    this.onProblem(null);
+    if (screen) this.share(screen);
+  }
+
+  dropSilent() {
+    if (!this.silentScreen) return;
+    this.silentScreen.getTracks().forEach((track) => track.stop());
+    this.silentScreen = null;
+    this.onProblem(null);
+    this.onChange();
+  }
+
+  share(screen) {
     this.screen = screen;
     const [picture] = screen.getVideoTracks();
     picture.contentHint = 'motion'; // smooth movement matters more than sharp text
     picture.addEventListener('ended', () => this.stopShare()); // the browser's own stop button
-    if (screen.getAudioTracks().length === 0) {
-      this.onProblem('You’re sharing without sound. For sound, stop and share again from Chrome or Edge: pick a tab, and turn on “Also share tab audio”.');
-    }
     this.send({ type: 'share', on: true });
     this.play();
   }

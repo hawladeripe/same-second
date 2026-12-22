@@ -70,6 +70,7 @@ export class PeopleList {
 function describe({ state, drift, isSharing }) {
   if (isSharing) return 'Sharing';
   if (state === 'live') return 'Live';
+  if (state === 'own') return 'Own player';
   if (state === 'idle') return 'Ready';
   if (state === 'loading') return 'Loading';
   if (state === 'blocked') return 'Needs a click';
