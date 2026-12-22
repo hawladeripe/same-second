@@ -62,7 +62,7 @@ test('one person loads and plays, the other gets the same video at the same time
 
   rafi.send({ type: 'load', link: LINK });
   const loaded = await maya.next('playback');
-  assert.equal(loaded.playback.videoId, 'aqz-KE-bpKQ');
+  assert.deepEqual(loaded.playback.source, { kind: 'youtube', id: 'aqz-KE-bpKQ', site: 'YouTube', title: null });
   assert.equal(loaded.playback.position, 30);
   assert.equal(loaded.playback.playing, false);
 
@@ -115,7 +115,7 @@ test('bad messages are ignored and do not break the room', async () => {
     rafi.send(bad);
   }
   rafi.send({ type: 'load', link: 'https://example.com' });
-  assert.match((await rafi.next('problem')).reason, /YouTube link/);
+  assert.match((await rafi.next('problem')).reason, /listed websites/);
   rafi.send({ type: 'chat', text: '  হ্যালো   everyone ' });
   const { entry } = await rafi.next('log', (message) => message.entry.kind === 'chat');
   assert.equal(entry.text, 'হ্যালো everyone');
