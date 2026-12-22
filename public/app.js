@@ -60,6 +60,11 @@ function showLobby(code) {
 }
 
 /** The three dots on the first page: they start apart, then line up once. */
+/** Tell the styles how far a slider is, so the part before the handle can be coloured. */
+function fill(slider) {
+  slider.style.setProperty('--at', `${(slider.value / (slider.max || 1)) * 100 || 0}%`);
+}
+
 function playDemo() {
   const list = new PeopleList($('demo-people'));
   const people = [
@@ -257,6 +262,7 @@ function startRoom(code, name, isPrivate) {
 
   function showPosition(seconds) {
     $('seek').value = seconds;
+    fill($('seek'));
     $('seek').setAttribute('aria-valuetext', formatTime(seconds));
     $('time').textContent = formatTime(seconds);
   }
@@ -295,10 +301,12 @@ function startRoom(code, name, isPrivate) {
 
   const volume = $('volume');
   volume.value = player.volume;
+  fill(volume);
   live.setVolume(player.volume);
   let volumeBeforeMute = player.volume || 100;
   const setVolume = (value) => {
     volume.value = value;
+    fill(volume);
     player.setVolume(value);
     live.setVolume(value);
     remember('volume', value || volumeBeforeMute);

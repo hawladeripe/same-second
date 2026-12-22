@@ -13,7 +13,10 @@ async function request(method, path, body) {
   if (!response) return { error: 'The server didn’t answer. Check your connection and try again.' };
   const answer = await response.json().catch(() => ({ error: 'Something went wrong. Try again.' }));
   if (answer.error === 'login') show('login');
-  if (answer.error === 'off') show('off');
+  if (answer.error === 'off') {
+    $('too-short').hidden = !answer.isTooShort;
+    show('off');
+  }
   return answer;
 }
 
@@ -88,12 +91,14 @@ $('logout').addEventListener('click', async () => {
 });
 
 for (const choice of document.querySelectorAll('[name=kind]')) {
-  choice.addEventListener('change', () => {
-    const { kind } = formValues();
-    $('file-fields').hidden = kind !== 'file';
-    $('embed-fields').hidden = kind !== 'embed';
-    clearCheck();
-  });
+  choice.addEventListener('change', () => chooseKind(choice.value));
+}
+
+function chooseKind(kind) {
+  document.querySelector(`[name=kind][value=${kind}]`).checked = true;
+  $('file-fields').hidden = kind !== 'file';
+  $('embed-fields').hidden = kind !== 'embed';
+  clearCheck();
 }
 
 $('check').addEventListener('click', async () => {
@@ -102,15 +107,39 @@ $('check').addEventListener('click', async () => {
   const values = formValues();
   const answer = await request('POST', '/check', { ...values, name: values.name || 'New', link: $('test-link').value });
   $('verdict').textContent = answer.message ?? answer.error;
-  if (!answer.address || answer.verdict === 'no') return;
+  if (answer.address && answer.verdict !== 'no') showPreview(values.kind, answer.address);
+});
 
-  // Show it for real, exactly as a room would.
-  const preview = document.createElement(values.kind === 'file' ? 'video' : 'iframe');
-  preview.src = answer.address;
-  if (values.kind === 'file') preview.controls = true;
+/** Show it for real, exactly as a room would. */
+function showPreview(kind, address) {
+  const preview = document.createElement(kind === 'file' ? 'video' : 'iframe');
+  preview.src = address;
+  if (kind === 'file') preview.controls = true;
   else preview.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation');
-  $('preview').append(preview);
+  $('preview').replaceChildren(preview);
   $('preview').hidden = false;
+}
+
+$('learn-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearCheck();
+  $('learned').textContent = 'Reading that page…';
+  $('learn').disabled = true;
+  const { site, address, verdict, message, error } = await request('POST', '/learn', { link: $('learn-link').value });
+  $('learn').disabled = false;
+  if (!site) {
+    $('learned').textContent = error;
+    return;
+  }
+  chooseKind(site.kind);
+  $('site-name').value = site.name;
+  for (const id of ['host', 'page', 'embed']) $(id).value = site[id] ?? '';
+  $('test-link').value = '';
+  $('learned').textContent = verdict === 'no' ? message
+    : site.kind === 'file' ? 'Found it. This website gives out video files, so in a room people paste the link to the file itself, not to the page around it.'
+      : 'Found it. Check the preview below, then try a different video from the same website to be sure.';
+  $('verdict').textContent = message;
+  if (verdict !== 'no') showPreview(site.kind, address);
 });
 
 $('add-form').addEventListener('submit', async (event) => {
@@ -121,7 +150,8 @@ $('add-form').addEventListener('submit', async (event) => {
     $('add-error').textContent = answer.error;
     return;
   }
-  for (const id of ['site-name', 'host', 'page', 'embed', 'test-link']) $(id).value = '';
+  for (const id of ['learn-link', 'site-name', 'host', 'page', 'embed', 'test-link']) $(id).value = '';
   clearCheck();
+  $('learned').textContent = 'Added. It’s in the dropdown of every room now.';
   showList(answer);
 });

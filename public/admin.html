@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Websites on Same Second</title>
-  <meta name="theme-color" content="#4a1220">
+  <meta name="theme-color" content="#1b2947">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/admin.js"></script>
@@ -19,6 +19,7 @@
 
   <main id="off" hidden>
     <h1>The admin page is switched off</h1>
+    <p class="notice" id="too-short" hidden>The password you saved is too short. It needs at least 10 characters.</p>
     <p>Choose a password of at least 10 characters. In your hosting settings, save it as an environment variable called <strong>ADMIN_PASSWORD</strong>, then restart the app.</p>
   </main>
 
@@ -39,6 +40,16 @@
     <ul class="site-list" id="site-list"></ul>
 
     <h2>Add a website</h2>
+    <form id="learn-form" class="stack add-form">
+      <label for="learn-link">Link to one video on that website</label>
+      <div class="inline">
+        <input id="learn-link" inputmode="url" autocomplete="off" placeholder="https://www.ted.com/talks/…" required>
+        <button class="button" id="learn">Set it up</button>
+      </div>
+      <p class="hint">The app reads that page and fills in the details below. This works for websites that offer their player to others.</p>
+      <p class="verdict" id="learned" role="status"></p>
+    </form>
+
     <form id="add-form" class="stack add-form">
       <label for="site-name">Name</label>
       <input id="site-name" maxlength="30" autocomplete="off" required>
@@ -64,7 +75,7 @@
         <input id="embed" placeholder="https://example.com/embed/{id}" autocomplete="off">
       </div>
 
-      <label for="test-link">Try it with a real video link</label>
+      <label for="test-link">Try it with a different video from there</label>
       <div class="inline">
         <input id="test-link" inputmode="url" autocomplete="off">
         <button class="button button-quiet" type="button" id="check">Check</button>
