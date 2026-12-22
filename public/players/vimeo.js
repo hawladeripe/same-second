@@ -8,8 +8,8 @@ let sdk;
  * out the time in between.
  */
 export class VimeoPlayer {
-  // Only paying Vimeo members' videos can change speed, and there is no way to ask.
-  canChangeSpeed = false;
+  // Not every Vimeo video allows it. We find out when the first try is refused.
+  canChangeSpeed = true;
 
   constructor({ mount, id, start, onReady, onState, onBlocked, onError }) {
     Object.assign(this, { onState, onBlocked, onError });
@@ -17,6 +17,7 @@ export class VimeoPlayer {
     this.position = start;
     this.measuredAt = performance.now();
     this.length = 0;
+    this.rate = 1;
     this.create(mount, id, start, onReady).catch((error) => onError(describeError(error)));
   }
 
@@ -30,8 +31,14 @@ export class VimeoPlayer {
     }
     if (this.isGone) return;
     const [video, secret] = id.split('/');
-    const url = secret ? `https://player.vimeo.com/video/${video}?h=${secret}` : `https://vimeo.com/${video}`;
-    this.api = new window.Vimeo.Player(mount, { url, controls: false, playsinline: true, dnt: true });
+    // Vimeo's script can make this frame itself, but it asks vimeo.com about the video first,
+    // and our security rules don't let the page talk to other websites.
+    const frame = document.createElement('iframe');
+    const options = new URLSearchParams({ controls: '0', playsinline: '1', dnt: '1', ...(secret && { h: secret }) });
+    frame.src = `https://player.vimeo.com/video/${video}?${options}`;
+    frame.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
+    mount.append(frame);
+    this.api = new window.Vimeo.Player(frame);
 
     const listen = (name, state) => this.api.on(name, (data) => this.update(data?.seconds, state));
     listen('playing', 'playing');
@@ -61,15 +68,16 @@ export class VimeoPlayer {
 
   time() {
     const passed = this.current === 'playing' ? (performance.now() - this.measuredAt) / 1000 : 0;
-    return this.position + passed;
+    return this.position + passed * this.rate;
   }
 
   duration() { return this.length; }
 
   play() {
     this.isWanted = true;
-    const start = this.current === 'ready' ? this.api.setCurrentTime(this.position) : Promise.resolve();
-    start.then(() => this.isWanted && this.api.play()).catch((error) => {
+    // Before the first play, Vimeo does jump but never confirms it. So don't wait for that.
+    if (this.current === 'ready' && this.position > 0) this.api.setCurrentTime(this.position).catch(() => {});
+    this.api.play().catch((error) => {
       if (error.name === 'NotAllowedError') this.onBlocked();
       else if (error.name === 'PasswordError' || error.name === 'PrivacyError') this.onError(describeError(error));
     });
@@ -86,7 +94,12 @@ export class VimeoPlayer {
     if (this.current !== 'ready') this.api.setCurrentTime(seconds).catch(() => { /* past the end */ });
   }
 
-  speed() { /* see canChangeSpeed */ }
+  speed(rate) {
+    this.api.setPlaybackRate(rate).then(
+      () => { this.position = this.time(); this.measuredAt = performance.now(); this.rate = rate; },
+      () => { this.canChangeSpeed = false; },
+    );
+  }
 
   volume(percent) {
     this.api.setVolume(percent / 100).catch(() => { /* phones decide this themselves */ });
