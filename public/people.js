@@ -5,12 +5,15 @@
 const EDGE_SECONDS = 2; // a dot at the end of its track is this far off, or more
 
 export class PeopleList {
-  constructor(container) {
+  constructor(container, { onRemove } = {}) {
     this.container = container;
+    this.onRemove = onRemove; // (person), when the host presses the cross
     this.rows = new Map();
   }
 
   render(people, youId) {
+    const youAreHost = people.some((person) => person.id === youId && person.isHost);
+    this.container.classList.toggle('is-host', youAreHost);
     const present = new Set(people.map((person) => person.id));
     for (const [id, row] of this.rows) {
       if (present.has(id)) continue;
@@ -22,7 +25,9 @@ export class PeopleList {
       const row = this.rows.get(person.id) ?? this.addRow(person);
       const known = Number.isFinite(person.drift);
       const offset = known ? Math.max(-1, Math.min(1, person.drift / EDGE_SECONDS)) : 0;
-      row.name.textContent = person.id === youId ? `${person.name} (you)` : person.name;
+      const marks = [person.isHost && 'host', person.id === youId && 'you'].filter(Boolean);
+      row.name.textContent = marks.length ? `${person.name} (${marks.join(', ')})` : person.name;
+      row.remove.hidden = !youAreHost || person.id === youId;
       row.dot.style.left = `${50 + offset * 50}%`;
       row.dot.classList.toggle('dot-unknown', !known);
       row.note.textContent = describe(person);
@@ -48,9 +53,15 @@ export class PeopleList {
     const label = element('span', 'person-label');
     const mic = createIcon('mic');
     label.append(name, mic);
-    root.append(label, track, note);
+    const remove = element('button', 'icon-button person-remove');
+    remove.type = 'button';
+    remove.title = `Remove ${person.name} and block them`;
+    remove.setAttribute('aria-label', remove.title);
+    remove.append(createIcon('cross'));
+    remove.addEventListener('click', () => this.onRemove?.(person));
+    root.append(label, track, note, remove);
     this.container.append(root);
-    const row = { root, name, mic, dot, note };
+    const row = { root, name, mic, dot, note, remove };
     this.rows.set(person.id, row);
     return row;
   }
@@ -79,7 +90,7 @@ export function element(tag, className, text) {
 function createIcon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  svg.setAttribute('class', 'person-mic');
+  svg.setAttribute('class', `person-${name}`);
   svg.setAttribute('role', 'img');
   use.setAttribute('href', `#icon-${name}`);
   svg.append(use);

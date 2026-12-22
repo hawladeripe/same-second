@@ -1,11 +1,14 @@
+import { deviceId, recall, remember } from './store.js';
+
 /**
  * The WebSocket to the server. Handles two chores the rest of the page can forget about:
  * reconnecting when the connection drops, and working out the server's clock.
  */
 export class Connection {
-  constructor({ code, name, onMessage, onStatus }) {
+  constructor({ code, name, isPrivate, onMessage, onStatus }) {
     this.code = code;
     this.name = name;
+    this.isPrivate = isPrivate; // only matters if we are the one opening the room
     this.onMessage = onMessage;
     this.onStatus = onStatus;
     this.offset = 0; // add this to our clock to get the server's
@@ -21,7 +24,7 @@ export class Connection {
 
     this.socket.addEventListener('open', () => {
       this.samples = [];
-      this.send({ type: 'join', code: this.code, name: this.name });
+      this.join();
       this.measureClock(5);
       this.clockTimer = setInterval(() => this.measureClock(1), 10_000);
     });
@@ -34,6 +37,8 @@ export class Connection {
       }
       if (message.type === 'welcome') {
         this.attempts = 0;
+        // Our proof that we were let in. It gets us back after a refresh without a new code.
+        remember(`key:${this.code}`, message.key, 'tab');
         // A rough first guess, until the pings below give a better one.
         if (this.samples.length === 0) this.offset = message.serverTime - Date.now();
         this.onStatus('connected');
@@ -49,6 +54,19 @@ export class Connection {
       const wait = Math.min(1000 * 2 ** this.attempts, 15_000);
       this.attempts += 1;
       setTimeout(() => this.open(), wait);
+    });
+  }
+
+  /** `pass` is the host's one-time code, for private rooms. */
+  join(pass) {
+    this.send({
+      type: 'join',
+      code: this.code,
+      name: this.name,
+      isPrivate: this.isPrivate,
+      key: recall(`key:${this.code}`, 'tab'),
+      device: deviceId(),
+      pass,
     });
   }
 

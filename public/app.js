@@ -4,6 +4,7 @@ import { Fullscreen } from './fullscreen.js';
 import { canShare, Live } from './live.js';
 import { element, PeopleList } from './people.js';
 import { SyncedPlayer } from './player.js';
+import { recall, remember } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const siteName = document.title; // set by the server
@@ -24,11 +25,12 @@ function showLobby(code) {
     $('lobby-lead').textContent = `You’ve been invited to room ${code}. Add your name so the others know who joined.`;
     $('start-button').textContent = 'Join room';
     $('code-form').hidden = true;
+    $('private-choice').hidden = true; // that is up to whoever opened the room
   }
 
   $('start-form').addEventListener('submit', (event) => {
     event.preventDefault();
-    enter(code ?? randomCode());
+    enter(code ?? randomCode(), !code && $('private').checked);
   });
 
   $('code-form').addEventListener('submit', (event) => {
@@ -41,7 +43,7 @@ function showLobby(code) {
     if ($('name').reportValidity()) enter(typed);
   });
 
-  function enter(roomCode) {
+  function enter(roomCode, isPrivate = false) {
     const name = $('name').value.trim();
     if (!name) {
       $('lobby-error').textContent = 'Add your name first.';
@@ -50,7 +52,7 @@ function showLobby(code) {
     remember('name', name);
     if (location.pathname !== `/r/${roomCode}`) history.pushState(null, '', `/r/${roomCode}`);
     $('lobby').remove();
-    startRoom(roomCode, name);
+    startRoom(roomCode, name, isPrivate);
   }
 
   playDemo();
@@ -75,12 +77,14 @@ function randomCode() {
 
 // ---- Room ----
 
-function startRoom(code, name) {
+function startRoom(code, name, isPrivate) {
   $('room').hidden = false;
   $('room-code').textContent = code;
   document.title = `Room ${code} on ${siteName}`;
 
-  const people = new PeopleList($('people'));
+  const people = new PeopleList($('people'), {
+    onRemove: (person) => connection.send({ type: 'remove', id: person.id }),
+  });
   let youId = null;
   let isSeeking = false;
   let offline = false;
@@ -89,6 +93,7 @@ function startRoom(code, name) {
   const connection = new Connection({
     code,
     name,
+    isPrivate,
     onStatus: (status) => {
       offline = status !== 'connected';
       showNotice();
@@ -116,6 +121,9 @@ function startRoom(code, name) {
     switch (message.type) {
       case 'welcome':
         youId = message.you;
+        $('gate').hidden = true;
+        $('room').hidden = false;
+        $('host').hidden = true; // until the server says we are the host
         $('log').replaceChildren();
         message.log.forEach(addToLog);
         onPlayback(message.playback);
@@ -126,6 +134,22 @@ function startRoom(code, name) {
       case 'people':
         people.render(message.people, youId);
         live.setPeople(message.people);
+        connection.isPrivate = message.isPrivate; // so we can say so if the server restarts
+        $('room-kind').textContent = message.isPrivate ? 'Private room' : 'Room';
+        break;
+      case 'host':
+        showHostTools(message);
+        break;
+      case 'needs-pass':
+        $('room').hidden = true;
+        $('gate').hidden = false;
+        $('pass-error').textContent = message.reason ?? '';
+        $('pass-input').value = '';
+        $('pass-input').focus();
+        break;
+      case 'chat-limit':
+        setProblem('chat', message.reason);
+        setTimeout(() => setProblem('chat', null), 6000);
         break;
       case 'ice':
         live.start(youId, message.iceServers);
@@ -148,9 +172,21 @@ function startRoom(code, name) {
         $('load-error').textContent = message.reason;
         break;
       case 'refused':
-        setProblem('room', message.reason);
+        end(message.reason);
         break;
     }
+  }
+
+  /** Removed, blocked, or the room is full. Nothing here works any more, so clear it away. */
+  function end(reason) {
+    timers.forEach(clearInterval);
+    live.stop();
+    player.ready = false;
+    $('room').remove(); // this also stops the video
+    $('gate').remove();
+    document.body.classList.remove('lights-down');
+    $('ended-reason').textContent = reason;
+    $('ended').hidden = false;
   }
 
   function onPlayback(playback) {
@@ -180,14 +216,16 @@ function startRoom(code, name) {
     refreshControls();
   }
 
-  // Twice a second: correct the player, then redraw the controls.
-  setInterval(() => {
-    player.follow();
-    refreshControls();
-  }, 500);
-  setInterval(() => {
-    connection.send({ type: 'status', ...(live.sharer ? live.status() : player.status()) });
-  }, 1000);
+  const timers = [
+    // Twice a second: correct the player, then redraw the controls.
+    setInterval(() => {
+      player.follow();
+      refreshControls();
+    }, 500),
+    setInterval(() => {
+      connection.send({ type: 'status', ...(live.sharer ? live.status() : player.status()) });
+    }, 1000),
+  ];
 
   // A phone pauses everything in the background, so catch up as soon as it is back.
   document.addEventListener('visibilitychange', () => {
@@ -277,6 +315,35 @@ function startRoom(code, name) {
     $('share-hint').textContent = 'Not on YouTube? Someone on a computer can share a tab with the room. You can watch it here.';
   }
 
+  // ---- For the host ----
+
+  function showHostTools({ isPrivate: isPrivateNow, pass, blocked }) {
+    $('host').hidden = false;
+    $('privacy').checked = isPrivateNow;
+    $('privacy-hint').textContent = isPrivateNow
+      ? 'Send this code to the next person you want in. It works once, then changes.'
+      : 'Anyone with the link can join.';
+    $('pass-box').hidden = !isPrivateNow;
+    if (isPrivateNow) $('pass').textContent = `${pass.slice(0, 3)} ${pass.slice(3)}`;
+    $('blocked').replaceChildren(...blocked.map((person) => {
+      const item = element('li', '', `${person.name} is blocked `);
+      const undo = element('button', 'link-button', 'Allow back');
+      undo.addEventListener('click', () => connection.send({ type: 'unblock', id: person.id }));
+      item.append(undo);
+      return item;
+    }));
+  }
+
+  $('privacy').addEventListener('change', () => {
+    connection.send({ type: 'privacy', isPrivate: $('privacy').checked });
+  });
+  $('copy-pass').addEventListener('click', () => copy($('copy-pass'), $('pass').textContent, 'Code copied'));
+
+  $('pass-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    connection.join($('pass-input').value);
+  });
+
   // ---- Forms ----
 
   $('load-form').addEventListener('submit', (event) => {
@@ -299,17 +366,7 @@ function startRoom(code, name) {
     $('chat').value = '';
   });
 
-  $('invite').addEventListener('click', async () => {
-    const button = $('invite');
-    try {
-      await navigator.clipboard.writeText(location.href);
-      button.textContent = 'Invite link copied';
-      setTimeout(() => { button.textContent = 'Copy invite link'; }, 2000);
-    } catch {
-      // The clipboard only works over https or on localhost.
-      window.prompt('Copy this link and send it to the others:', location.href);
-    }
-  });
+  $('invite').addEventListener('click', () => copy($('invite'), location.href, 'Invite link copied'));
 
   function addToLog(entry) {
     const log = $('log');
@@ -326,6 +383,22 @@ function startRoom(code, name) {
   }
 }
 
+async function copy(button, text, done) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    window.prompt('Copy this:', text); // the clipboard only works over https or on localhost
+    return;
+  }
+  if (button.dataset.label) return; // still showing "copied"
+  button.dataset.label = button.textContent;
+  button.textContent = done;
+  setTimeout(() => {
+    button.textContent = button.dataset.label;
+    delete button.dataset.label;
+  }, 2000);
+}
+
 function describeEvent({ name, action, position }) {
   switch (action) {
     case 'joined': return `${name} joined`;
@@ -339,6 +412,10 @@ function describeEvent({ name, action, position }) {
     case 'voice-left': return `${name} left voice`;
     case 'share-started': return `${name} started sharing a tab`;
     case 'share-stopped': return `${name} stopped sharing`;
+    case 'removed': return `${name} was removed by the host`;
+    case 'became-host': return `${name} is now the host`;
+    case 'made-private': return `${name} made the room private`;
+    case 'made-open': return `${name} opened the room to anyone with the link`;
     default: return '';
   }
 }
@@ -346,13 +423,4 @@ function describeEvent({ name, action, position }) {
 function setIcon(button, icon, label) {
   button.querySelector('use').setAttribute('href', `#icon-${icon}`);
   button.setAttribute('aria-label', label);
-}
-
-// Storage can be switched off in private windows, so never rely on it.
-function remember(key, value) {
-  try { localStorage.setItem(`same-second:${key}`, value); } catch { /* not important */ }
-}
-
-function recall(key) {
-  try { return localStorage.getItem(`same-second:${key}`) ?? ''; } catch { return ''; }
 }

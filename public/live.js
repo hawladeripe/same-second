@@ -84,6 +84,18 @@ export class Live {
     if (this.peers.youId && signal) this.peers.receive(from, signal);
   }
 
+  /** We are out of the room for good: let go of the microphone, the screen and everyone. */
+  stop() {
+    this.mic?.getTracks().forEach((track) => track.stop());
+    this.screen?.getTracks().forEach((track) => track.stop());
+    this.meter?.close();
+    this.mic = null;
+    this.screen = null;
+    this.meter = null;
+    this.people = [];
+    this.peers.start(null, []);
+  }
+
   // ---- Voice ----
 
   async joinVoice() {
