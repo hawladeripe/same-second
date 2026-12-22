@@ -13,7 +13,7 @@ let port;
 const clients = [];
 
 test.before(async () => {
-  app = createApp();
+  app = createApp({ hostAwayMs: 150 });
   app.server.listen(0);
   await once(app.server, 'listening');
   port = app.server.address().port;
@@ -27,7 +27,7 @@ test.afterEach(() => {
 test.after(() => app.server.close());
 
 /** A tiny client that remembers messages and can wait for the next one of a type. */
-async function connect(name, code = CODE) {
+async function connect(name, code = CODE, extra = {}) {
   const socket = new WebSocket(`ws://localhost:${port}/ws`);
   const inbox = [];
   const waiting = [];
@@ -50,7 +50,7 @@ async function connect(name, code = CODE) {
   };
   clients.push(client);
   await once(socket, 'open');
-  if (name !== null) client.send({ type: 'join', code, name });
+  if (name !== null) client.send({ type: 'join', code, name, ...extra });
   return client;
 }
 
