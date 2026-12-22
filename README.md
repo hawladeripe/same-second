@@ -59,7 +59,15 @@ Every kind has its own small player in `public/players`, and they all offer the 
 
 ### The admin page
 
-Admins add and remove websites at `/admin`. It is off until you set `ADMIN_PASSWORD` (at least 10 characters). The page checks whether a website allows its videos to be shown here before you add it.
+Admins add and remove websites at `/admin`. It is off until you set `ADMIN_PASSWORD` (at least 10 characters).
+
+To add a website, paste a link to one of its videos. The app works out the rest:
+
+1. The server reads that page and looks for the player the website offers to others. Websites publish it in Open Graph tags, in JSON-LD or through oEmbed, which is also how chat apps show a video under a link.
+2. The video's own code is the part that its link and its player's address share. Replacing it with `{id}` gives a rule for every video on that website.
+3. The server asks the website whether its player may be shown here, and the page shows a preview.
+
+The app only uses a player that the website offers. It never digs one out of a page that doesn't offer it. If a website can't be learned this way, the details can be typed in by hand. See `server/learn.js`.
 
 The list is kept in `data/sites.json`. Free hosting often wipes its disk on every restart. To keep the list there, create a free Redis database at [upstash.com](https://upstash.com) and set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
 
@@ -94,7 +102,9 @@ server/door.js         who may come in: the host, one-time codes, blocking
 server/limits.js       limits against bots
 server/admin.js        login and requests of the admin page
 server/sites.js        the list of websites, and where it is kept
+server/learn.js        works out a new website from a link to one of its videos
 server/check.js        asks a website whether it may be shown here
+server/outside.js      opens addresses from admins, public websites only
 server/archive.js      finds the video file behind an Internet Archive page
 server/ice.js          how browsers find each other, and the optional relay
 shared/sync.js         the sync maths, used by the server, the browser and the tests
@@ -148,4 +158,4 @@ Roughly from easiest to hardest:
 
 ## Credits
 
-Fonts: Shrikhand and Hind Siliguri, both under the SIL Open Font License. The licences are in `public/fonts`.
+Font: Anek Bangla, under the SIL Open Font License. The licence is in `public/fonts`. It covers Bengali as well as Latin letters.
