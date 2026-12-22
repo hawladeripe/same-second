@@ -1,4 +1,4 @@
-import { parseVideoLink, positionAt } from '../shared/sync.js';
+import { positionAt } from '../shared/sync.js';
 
 export const MAX_PEOPLE = 20;
 export const MAX_VOICES = 8; // everyone sends their voice to everyone else, so it adds up fast
@@ -20,7 +20,7 @@ export class Room {
     this.people = new Map();
     this.log = [];
     this.nextLogId = 1;
-    this.playback = { videoId: null, playing: false, position: 0, updatedAt: now() };
+    this.playback = { source: null, playing: false, position: 0, updatedAt: now() };
     this.sharerId = null; // who is showing their own tab instead of a YouTube video
   }
 
@@ -56,17 +56,20 @@ export class Room {
     this.record(this.people.get(id), { kind: 'event', action });
   }
 
-  load(id, link) {
-    const video = parseVideoLink(link);
-    if (!video) return false;
+  /** `source` is { kind, id, site, title }: which player to use, and what to play in it. */
+  load(id, source, start = 0) {
     // Load paused, so slower connections are ready before anyone presses play.
-    this.setPlayback({ videoId: video.videoId, position: clampPosition(video.start), playing: false });
-    this.record(this.people.get(id), { kind: 'event', action: 'loaded' });
-    return true;
+    this.setPlayback({ source, position: clampPosition(start), playing: false });
+    this.record(this.people.get(id), { kind: 'event', action: 'loaded', site: source.site, title: source.title });
+  }
+
+  /** Some websites only let us show their player. There is nothing to play or pause for everyone. */
+  get canControl() {
+    return Boolean(this.playback.source) && this.playback.source.kind !== 'embed' && !this.sharerId;
   }
 
   play(id) {
-    if (!this.playback.videoId || this.playback.playing || this.sharerId) return false;
+    if (!this.canControl || this.playback.playing) return false;
     this.setPlayback({ playing: true });
     this.record(this.people.get(id), { kind: 'event', action: 'played', position: this.playback.position });
     return true;
@@ -81,7 +84,7 @@ export class Room {
   }
 
   seek(id, position) {
-    if (!this.playback.videoId || !Number.isFinite(position) || this.sharerId) return false;
+    if (!this.canControl || !Number.isFinite(position)) return false;
     this.setPlayback({ position: clampPosition(position) });
     this.record(this.people.get(id), { kind: 'event', action: 'jumped', position: this.playback.position });
     return true;
@@ -97,7 +100,7 @@ export class Room {
   report(id, { drift, state }) {
     const person = this.people.get(id);
     person.drift = Number.isFinite(drift) ? Math.round(drift * 100) / 100 : null;
-    person.state = ['idle', 'loading', 'paused', 'playing', 'blocked', 'failed', 'live'].includes(state) ? state : 'idle';
+    person.state = ['idle', 'loading', 'paused', 'playing', 'blocked', 'failed', 'live', 'own'].includes(state) ? state : 'idle';
   }
 
   /** `state` is 'on', 'muted' or 'off'. Returns false when voice is full. */

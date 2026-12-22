@@ -5,11 +5,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
+import { matchLink } from '../shared/links.js';
 import { normalizeCode } from '../shared/sync.js';
+import { createAdmin } from './admin.js';
+import { findArchiveVideo } from './archive.js';
 import { Door } from './door.js';
 import { createIceSource } from './ice.js';
 import { addressOf, createLimit } from './limits.js';
 import { MAX_PEOPLE, MAX_VOICES, Room } from './room.js';
+import { createFileStore, Sites } from './sites.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_NAME = 'Same Second';
@@ -20,8 +24,11 @@ const MAX_MESSAGES_PER_SECOND = 100; // setting up a call sends a burst of small
 
 const CONTENT_POLICY = [
   "default-src 'self'",
-  "script-src 'self' https://www.youtube.com",
-  'frame-src https://www.youtube.com',
+  "script-src 'self' https://www.youtube.com https://player.vimeo.com",
+  // Admins add websites while people are watching, so this can't list them one by one. What
+  // people can load is limited by the server instead: it only accepts links to listed sites.
+  'frame-src https:',
+  "media-src 'self' https: blob:",
   "connect-src 'self' ws: wss:",
   "img-src 'self' data:",
   "object-src 'none'",
@@ -32,13 +39,18 @@ const CONTENT_POLICY = [
 export function createApp({
   siteName = DEFAULT_NAME,
   getIceServers = createIceSource(),
+  sites = new Sites(createFileStore(path.join(ROOT, 'data', 'sites.json'))),
+  adminPassword,
+  findArchive = findArchiveVideo,
   emptyRoomMs = 5 * 60_000,
   hostAwayMs = 2 * 60_000,
   heartbeatMs = 30_000,
 } = {}) {
-  const page = readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8')
-    .replaceAll(DEFAULT_NAME, () => escapeHtml(siteName));
-  const sendPage = (req, res) => res.type('html').send(page);
+  const page = (file) => {
+    const html = readFileSync(path.join(ROOT, 'public', file), 'utf8')
+      .replaceAll(DEFAULT_NAME, () => escapeHtml(siteName));
+    return (req, res) => res.type('html').send(html);
+  };
 
   const app = express();
   app.disable('x-powered-by');
@@ -51,10 +63,16 @@ export function createApp({
     });
     next();
   });
-  app.get(['/', '/index.html', '/r/:code'], sendPage);
+  app.get(['/', '/index.html', '/r/:code'], page('index.html'));
+  app.get(['/admin', '/admin.html'], page('admin.html'));
   app.use(express.static(path.join(ROOT, 'public')));
   app.use('/shared', express.static(path.join(ROOT, 'shared')));
   app.get('/health', (req, res) => res.send('ok'));
+  app.use('/api/admin', createAdmin({
+    password: adminPassword,
+    sites,
+    onChange: () => rooms.forEach((entry) => broadcast(entry, sitesMessage())),
+  }));
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
@@ -181,6 +199,7 @@ export function createApp({
       you: id,
       key: visitor.key,
       playback: room.playback,
+      sites: sitesMessage().sites,
       log: room.log,
       serverTime: Date.now(),
     });
@@ -219,6 +238,37 @@ export function createApp({
       reason: answer === 'wrong-pass' ? 'That code is wrong or was already used. Ask the host for the current one.' : null,
     });
     return false;
+  }
+
+  /** What people can choose from. The page needs the details to recognise links as you paste. */
+  function sitesMessage() {
+    return { type: 'sites', sites: sites.all() };
+  }
+
+  /** Someone pasted a link. Work out what it is, and put it on everyone's screen. */
+  async function loadLink(entry, id, socket, link) {
+    const { room } = entry;
+    const problem = (reason) => send(socket, { type: 'problem', reason });
+    if (room.sharerId) return problem('Someone is sharing a tab. Load a video after they stop.');
+    const match = matchLink(link, sites.all());
+    if (!match) return problem('That link isn’t a video from one of the listed websites.');
+
+    const source = { kind: match.kind, id: match.id, site: match.site.name, title: null };
+    if (match.kind === 'archive') {
+      try {
+        const video = await findArchive(match.id);
+        if (!video) return problem('There is no video on that Internet Archive page that browsers can play.');
+        Object.assign(source, { kind: 'file', id: video.url, title: video.title?.slice(0, 120) ?? null });
+      } catch {
+        return problem('The Internet Archive didn’t answer. Try again in a minute.');
+      }
+      // That took a moment. They may have left, or someone may have started sharing.
+      if (!entry.visitors.has(id) || room.sharerId) return undefined;
+    }
+    room.load(id, source, match.start);
+    broadcast(entry, { type: 'playback', playback: room.playback });
+    broadcast(entry, { type: 'log', entry: room.lastEntry });
+    return undefined;
   }
 
   // ---- The host ----
@@ -290,15 +340,8 @@ export function createApp({
     }
     switch (message.type) {
       case 'load':
-        if (room.sharerId) {
-          send(socket, { type: 'problem', reason: 'Someone is sharing a tab. Load a video after they stop.' });
-          return;
-        }
-        if (!room.load(id, message.link)) {
-          send(socket, { type: 'problem', reason: 'That doesn’t look like a YouTube link.' });
-          return;
-        }
-        break;
+        loadLink(entry, id, socket, message.link).catch((error) => console.error('Loading a link failed:', error));
+        return;
       case 'play':
         if (!room.play(id)) return resend();
         break;
