@@ -22,6 +22,10 @@ export const BUILT_IN = [
 
 const VIDEO_FILE = /\.(mp4|m4v|webm|mov|ogv)$/i;
 
+export function isVideoFile(path) {
+  return VIDEO_FILE.test(path);
+}
+
 /** Find the website a link belongs to. Returns { site, kind, id, start }, or null. */
 export function matchLink(input, sites) {
   const text = String(input ?? '').trim();
