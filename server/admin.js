@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import { matchLink, validateSite } from '../shared/links.js';
 import { checkAddress } from './check.js';
+import { learnSite } from './learn.js';
 import { addressOf, createLimit } from './limits.js';
 
 const SESSION_HOURS = 12;
@@ -12,7 +13,7 @@ const SHORTEST_PASSWORD = 10;
  * variable. Without it the admin page is switched off, so a forgotten setting never leaves
  * the door open.
  */
-export function createAdmin({ password, sites, onChange, check = checkAddress }) {
+export function createAdmin({ password, sites, onChange, check = checkAddress, learn = learnSite }) {
   const router = express.Router();
   const sessions = new Map(); // token -> when it ends
   const perAddress = createLimit({ max: 5, seconds: 15 * 60 });
@@ -22,7 +23,7 @@ export function createAdmin({ password, sites, onChange, check = checkAddress })
   router.use(express.json({ limit: '10kb' }));
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
-    if (!isOn) return res.status(503).json({ error: 'off' });
+    if (!isOn) return res.status(503).json({ error: 'off', isTooShort: Boolean(password) });
     // Another website could make an admin's browser send requests here. It can't fake this.
     if (req.method !== 'GET' && !isOwnPage(req)) return res.status(403).json({ error: 'Open the admin page itself to do this.' });
     next();
@@ -80,6 +81,16 @@ export function createAdmin({ password, sites, onChange, check = checkAddress })
     await sites.remove(req.params.id);
     onChange();
     res.json(overview());
+  });
+
+  /** Work out how a website shows its videos, from a link to one of them. */
+  router.post('/learn', async (req, res) => {
+    const known = matchLink(req.body?.link, sites.all());
+    if (known) return res.status(400).json({ error: `${known.site.name} is already in the list, so people can paste that link in a room.` });
+    const { site, address, error } = await learn(req.body?.link);
+    if (error) return res.status(400).json({ error });
+    const result = await check(address, site.kind, `https://${req.headers.host}`);
+    res.json({ ...result, site, address });
   });
 
   /** Try a new website with a real link before adding it. */
