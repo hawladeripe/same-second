@@ -6,7 +6,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { createApp } from '../server/app.js';
 import { findArchiveVideo } from '../server/archive.js';
-import { checkAddress, isInside } from '../server/check.js';
+import { checkAddress } from '../server/check.js';
+import { findTemplates, learnSite } from '../server/learn.js';
+import { isInside } from '../server/outside.js';
 import { createFileStore, createStore, Sites } from '../server/sites.js';
 import { BUILT_IN, matchLink, validateSite } from '../shared/links.js';
 
@@ -127,6 +129,84 @@ test('the check never looks inside a private network', async () => {
   assert.equal(asked, 1);
 });
 
+// ---- Learning a website from one link ----
+
+/** Stand in for the internet: a few pages, by address. */
+function internet(pages) {
+  const asked = [];
+  const fetch = async (url) => {
+    asked.push(url.href);
+    const page = pages[url.href];
+    if (page === undefined) return new Response('', { status: 404 });
+    return page.startsWith('=> ') ? new Response(null, { status: 302, headers: { location: page.slice(3) } }) : new Response(page);
+  };
+  const resolve = async (host) => [{ address: host === 'inside.example' ? '10.0.0.1' : '93.184.216.34' }];
+  return { fetch, resolve, asked };
+}
+
+test('learns a website from the player its page offers', async () => {
+  const ted = 'https://www.ted.com/talks/tim_urban_inside';
+  const { site, address } = await learnSite(`${ted}?language=en`, internet({ [`${ted}?language=en`]:
+    '<meta content="TED Talks" property="og:site_name"/><meta property="og:video:secure_url" content="https://embed.ted.com/talks/tim_urban_inside"/>' }));
+  assert.deepEqual([site.name, site.page, site.embed], ['TED Talks', 'https://www.ted.com/talks/{id}', 'https://embed.ted.com/talks/{id}']);
+  assert.equal(address, 'https://embed.ted.com/talks/tim_urban_inside');
+  assert.equal(matchLink('https://ted.com/talks/another_talk', [site]).id, 'https://embed.ted.com/talks/another_talk');
+});
+
+test('uses the page’s own address when the link has another code (PeerTube)', async () => {
+  const { site } = await learnSite('https://tube.example.org/videos/watch/217eefeb-883d', internet({ 'https://tube.example.org/videos/watch/217eefeb-883d':
+    "<meta property='og:url' content='https://tube.example.org/w/58UdeJ7Nay'><meta name='twitter:player' content='https://tube.example.org/videos/embed/58UdeJ7Nay'>" }));
+  assert.deepEqual([site.name, site.page, site.embed], ['tube.example.org', 'https://tube.example.org/w/{id}', 'https://tube.example.org/videos/embed/{id}']);
+});
+
+test('reads the other two ways websites offer a player', async () => {
+  const oembed = await learnSite('https://a.example.com/v/x84sh87', internet({
+    'https://a.example.com/v/x84sh87': '<link rel="alternate" type="application/json+oembed" href="/oembed?format=json&amp;url=x">',
+    'https://a.example.com/oembed?format=json&url=x': JSON.stringify({ html: '<iframe width="1" src="//play.example.com/e?video=x84sh87&amp;a=1"></iframe>' }),
+  }));
+  assert.equal(oembed.site.embed, 'https://play.example.com/e?video={id}&a=1');
+
+  const data = await learnSite('https://a.example.com/watch?v=abc-1&list=9', internet({ 'https://a.example.com/watch?v=abc-1&list=9':
+    `<script type="application/ld+json">{broken</script><script type="application/ld+json">${JSON.stringify({ '@graph': [{ '@type': 'VideoObject', embedUrl: 'http://a.example.com/embed/abc-1' }] })}</script>` }));
+  assert.deepEqual([data.site.page, data.site.embed], ['https://a.example.com/watch?v={id}', 'https://a.example.com/embed/{id}']);
+});
+
+test('learns websites with plain video files', async () => {
+  const direct = internet({});
+  assert.equal((await learnSite('https://files.example.com/a/film.mp4', direct)).site.host, 'files.example.com');
+  assert.equal(direct.asked.length, 0);
+  const { site, address } = await learnSite('https://a.example.com/1', internet({ 'https://a.example.com/1': '<meta property="og:video" content="https://cdn.example.com/film.webm">' }));
+  assert.deepEqual([site.kind, site.host, address], ['file', 'cdn.example.com', 'https://cdn.example.com/film.webm']);
+});
+
+test('says why a website can’t be learned', async () => {
+  const learn = async (html, link = 'https://a.example.com/v/x1') => (await learnSite(link, internet({ 'https://a.example.com/v/x1': html }))).error;
+  assert.match(await learn('<iframe src="https://hidden.example.com/embed/x1"></iframe>'), /doesn’t offer its player/);
+  assert.match(await learn('<meta property="og:video" content="https://www.youtube.com/embed/aqz-KE-bpKQ">'), /YouTube/);
+  assert.match(await learn('<meta property="og:video" content="https://a.example.com/embed/other9">'), /nothing in common/);
+  assert.match(await learn('', 'https://a.example.com/missing'), /didn’t let our server/);
+  assert.match(await learn('=> https://inside.example/v/x1'), /public website/);
+  assert.match(await learn('', 'https://inside.example/v/x1'), /public website/);
+  for (const link of ['', null, 'javascript:alert(1)', 'nonsense']) assert.match(await learn('', link), /full link/);
+});
+
+test('finds the video’s code, and never takes an ordinary word for it', () => {
+  const find = (page, player) => findTemplates(new URL(page), new URL(player));
+  assert.equal(find('https://a.com/videos/one9', 'https://a.com/videos/two8'), null);
+  assert.equal(find('https://a.com/videos/x1', 'https://a.com/videos/embed/x1').embed, 'https://a.com/videos/embed/{id}');
+  assert.equal(find('https://a.com/v/a.b-1', 'https://p.com/?v=a.b-1&k=a.b-12').embed, 'https://p.com/?v={id}&k=a.b-12');
+});
+
+test('a huge or endless page is not read to the end', async () => {
+  let sent = 0;
+  const body = new ReadableStream({ pull(controller) { sent += 1; controller.enqueue(new TextEncoder().encode('<meta '.repeat(10_000))); } });
+  const started = performance.now();
+  const result = await learnSite('https://a.example.com/v/x1', { ...internet({}), fetch: async () => new Response(body) });
+  assert.ok(result.error);
+  assert.ok(sent < 100, `${sent} pieces`);
+  assert.ok(performance.now() - started < 3000);
+});
+
 // ---- The admin page ----
 
 async function start(options = {}) {
@@ -147,14 +227,16 @@ test('without a password in the settings, the admin page is off', async () => {
   for (const adminPassword of [undefined, '', 'short']) {
     const server = await start({ adminPassword });
     assert.equal((await server.ask('POST', '/login', { password: adminPassword ?? '' })).status, 503);
-    assert.equal((await server.ask('GET', '/sites')).status, 503);
+    const answer = await server.ask('GET', '/sites');
+    assert.equal(answer.status, 503);
+    assert.equal((await answer.json()).isTooShort, adminPassword === 'short');
     server.stop();
   }
 });
 
 test('nothing works without logging in', async () => {
   const server = await start();
-  for (const [method, url] of [['GET', '/sites'], ['POST', '/sites'], ['DELETE', '/sites/1'], ['POST', '/check'], ['POST', '/logout']]) {
+  for (const [method, url] of [['GET', '/sites'], ['POST', '/sites'], ['DELETE', '/sites/1'], ['POST', '/check'], ['POST', '/learn'], ['POST', '/logout']]) {
     assert.equal((await server.ask(method, url, method === 'GET' ? undefined : FILES)).status, 401, `${method} ${url}`);
     assert.equal((await server.ask(method, url, method === 'GET' ? undefined : FILES, { Cookie: `admin=${'0'.repeat(64)}` })).status, 401);
   }
