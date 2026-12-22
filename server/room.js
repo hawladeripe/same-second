@@ -45,6 +45,17 @@ export class Room {
     if (this.people.size === 0) this.setPlayback({ playing: false });
   }
 
+  /** Take someone out without the usual "left" line, because the chat already says why. */
+  leaveQuietly(id) {
+    this.leave(id);
+    this.log.pop();
+  }
+
+  /** Add a line to the chat about something that happened to this person. */
+  note(id, action) {
+    this.record(this.people.get(id), { kind: 'event', action });
+  }
+
   load(id, link) {
     const video = parseVideoLink(link);
     if (!video) return false;
