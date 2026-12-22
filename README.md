@@ -127,7 +127,7 @@ Render's free plan sleeps after 15 minutes without traffic and takes about a min
 ## Known limits
 
 - Some videos don't allow playing on other sites. The page says so when that happens.
-- Vimeo videos can only change speed if their owner pays Vimeo, so small gaps stay and bigger ones are fixed by jumping.
+- Some Vimeo videos can't change speed. For those, small gaps stay and bigger ones are fixed by jumping.
 - YouTube may show ads to one person and not another. That person catches up afterwards.
 - YouTube's own controls are hidden so that every jump goes through the room. That also hides its captions and quality menus.
 - In an open room, anyone with the link can join. Everyone in a room can control the video.
