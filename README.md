@@ -56,22 +56,35 @@ Voice and shared tabs go directly from browser to browser with WebRTC. The serve
 
 Some networks, mobile data especially, block direct connections. A relay fixes that. Cloudflare has one with a free monthly allowance: create a TURN key in its dashboard under Realtime, then set `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_TOKEN`.
 
+## Keeping strangers and bots out
+
+- **Every room has a host**, the person who opened it. The host can remove someone, which also blocks them, and can allow them back. If the host is gone for two minutes, the person who has been there longest takes over.
+- **A room can be private.** The host sees a 6-digit code that lets one person in and then changes. Five wrong codes and that visitor has to wait 10 minutes. The host can switch this on or off at any time, and people already inside stay.
+- **Being the host is proven, not claimed.** Everyone who gets in receives a secret key that only their browser tab has. The server checks it for every host command.
+- **Blocking uses three things:** that key, a random number in the browser, and the network address. If a blocked person shares a network with the host, the address is left out, so a family isn't locked out together.
+- **Everything is counted.** Connections, new rooms, wrong codes, chat messages and button presses all have limits per person or per address. See `server/limits.js`.
+
+A determined person can still get into an open room again with a new browser on a new network. Making the room private stops that.
+
 ## Where things are
 
 ```
 server/index.js        starts the server
 server/app.js          HTTP, WebSocket messages, rooms opening and closing
 server/room.js         one room: people, playback, chat, who is talking or sharing
+server/door.js         who may come in: the host, one-time codes, blocking
+server/limits.js       limits against bots
 server/ice.js          how browsers find each other, and the optional relay
 shared/sync.js         the sync maths, used by the server, the browser and the tests
 public/player.js       keeps one YouTube player in step with the room
 public/connection.js   reconnecting and clock correction
+public/store.js        small things the browser remembers
 public/people.js       the list of people and their drift
 public/live.js         voice chat and tab sharing
 public/peers.js        the direct connections behind them
 public/fullscreen.js   full screen, turned sideways on phones
 public/app.js          the page: forms, controls, chat
-test/                  tests for the maths, the server and the voice setup
+test/                  tests for the maths, the server, the voice setup and breaking in
 ```
 
 Start with `shared/sync.js`, then `server/room.js`, then `public/player.js`.
@@ -91,7 +104,7 @@ Render's free plan sleeps after 15 minutes without traffic and takes about a min
 - Some videos don't allow playing on other sites. The page says so when that happens.
 - YouTube may show ads to one person and not another. That person catches up afterwards.
 - YouTube's own controls are hidden so that every jump goes through the room. That also hides its captions and quality menus.
-- Anyone with the link can join and control the video.
+- In an open room, anyone with the link can join. Everyone in a room can control the video.
 - Sharing a tab with sound needs Chrome or Edge on a computer. Phones can watch and talk, but not share.
 - Netflix and other protected sites show a black picture when shared.
 - People who are connected for voice or sharing can find out each other's IP address. That is how direct connections work.
